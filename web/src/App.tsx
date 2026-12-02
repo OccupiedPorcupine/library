@@ -1,5 +1,15 @@
 import { ContinueReading } from "./components/ContinueReading";
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { NoteList, noteTarget } from "./components/NoteList";
+import type { NoteHit } from "./lib/api";
+
+const NotesPanel = lazy(() => import("./components/NotesPanel"));
+const STATUSES = [
+  ["unread", "Unread"],
+  ["reading", "Reading"],
+  ["finished", "Finished"],
+] as const;
+const statusOf = (b: Book) => (b.finishedAt ? "finished" : b.progress > 0 ? "reading" : "unread");
 import { BookPanel } from "./components/BookPanel";
 import { ChatDock } from "./components/ChatDock";
 import { READABLE, Reader } from "./components/Reader";
@@ -37,6 +47,27 @@ export function App() {
   );
   const endSelecting = useCallback(() => (setSelecting(false), setSelected(new Set())), []);
   const deferredQuery = useDeferredValue(query);
+  const [format, setFormat] = useState("");
+  const [status, setStatus] = useState("");
+  const [notesOpen, setNotesOpen] = useState(false);
+  // Server search (ranked, prefix-matching). Until it answers, the instant client filter below is used.
+  const q = deferredQuery.trim();
+  const searchKey = `${q}|${format}|${status}`;
+  const [hits, setHits] = useState<{ key: string; books: Book[]; notes: NoteHit[] } | null>(null);
+  useEffect(() => {
+    if (!q && !format && !status) return void setHits(null);
+    const ctl = new AbortController();
+    const t = setTimeout(
+      () =>
+        api
+          .search(q, { format, status }, ctl.signal)
+          .then((r) => setHits({ key: searchKey, ...r }))
+          .catch(() => {}),
+      q ? 180 : 0,
+    );
+    return () => (clearTimeout(t), ctl.abort());
+  }, [q, format, status, searchKey, data]);
+  const answer = hits && hits.key === searchKey ? hits : null;
   const [detailId, setDetailId] = useState<string | null>(bookFromHash);
   const [reading, setReading] = useState(readFromHash);
 
@@ -305,15 +336,33 @@ export function App() {
 
   const shelves = useMemo(() => {
     if (!data) return [];
-    const q = deferredQuery.trim().toLowerCase();
-    const match = (b: Book) => !q || b.title.toLowerCase().includes(q) || (b.author ?? "").toLowerCase().includes(q);
-    // "Currently reading" and "Recently added" come first; they are computed, so only shown when not empty.
-    const all = [...(data.virtualShelves ?? []), ...data.shelves];
+    const lower = q.toLowerCase();
+    const filtering = !!(q || format || status);
+    // The server's answer when it has arrived, else the same idea computed here, instantly.
+    const ids = answer ? new Set(answer.books.map((b) => b.id)) : null;
+    const match = (b: Book) =>
+      ids
+        ? ids.has(b.id)
+        : (!lower || b.title.toLowerCase().includes(lower) || (b.author ?? "").toLowerCase().includes(lower)) &&
+          (!format || b.format === format) &&
+          (!status || statusOf(b) === status);
+    if (q && answer) {
+      // Ranked results: one shelf in relevance order.
+      const byId = new Map(booksById);
+      const ranked = answer.books.map((b) => byId.get(b.id)).filter((b): b is Book => !!b);
+      return ranked.length ? [{ id: `${VIRTUAL}search`, name: "Best matches", position: -1, books: ranked }] : [];
+    }
+    // "Currently reading" and "Recently added" come first; they are computed, so only shown when not empty or filtering.
+    const all = [...(filtering ? [] : (data.virtualShelves ?? [])), ...data.shelves];
     // New uploads land unshelved; books still uploading show there first.
     const loose = [...pending, ...data.unshelved];
     if (loose.length) all.push({ id: UNSHELVED, name: "Unshelved", position: 1e9, books: loose });
     return all.map((s) => ({ ...s, books: s.books.filter(match) })).filter((s) => s.books.length > 0);
-  }, [data, pending, deferredQuery]);
+  }, [data, pending, q, format, status, answer, booksById]);
+  const formats = useMemo(
+    () => [...new Set(data ? [...data.shelves.flatMap((s) => s.books), ...data.unshelved].map((b) => b.format) : [])].sort(),
+    [data],
+  );
 
   const total = data ? new Set([...data.shelves.flatMap((s) => s.books), ...data.unshelved].map((b) => b.id)).size : 0;
   const inProgress = data
@@ -322,7 +371,7 @@ export function App() {
 
   return (
     <div className={`app${data?.ai ? " has-chat" : ""}`}>
-      <TopBar query={query} onQuery={setQuery} onUpload={upload} />
+      <TopBar query={query} onQuery={setQuery} onUpload={upload} onNotes={() => setNotesOpen(true)} />
 
       <main className="main">
         <header className="hero">
@@ -361,6 +410,22 @@ export function App() {
           <>
             <ShelfSuggestions suggestions={data.suggestions ?? []} books={booksById} onChanged={load} onToast={setToast} />
             {!query.trim() && <ContinueReading books={[...data.shelves.flatMap((s) => s.books), ...data.unshelved]} onRead={(b) => openReader(b.id)} />}
+            <div className="filters" role="group" aria-label="Filter books">
+              <div className="pills" role="group" aria-label="Format">
+                {formats.map((f) => (
+                  <button key={f} type="button" className={`pill pill--toggle${format === f ? " is-on" : ""}`} aria-pressed={format === f} onClick={() => setFormat(format === f ? "" : f)}>
+                    {f.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <div className="pills" role="group" aria-label="Reading status">
+                {STATUSES.map(([v, label]) => (
+                  <button key={v} type="button" className={`pill pill--toggle${status === v ? " is-on" : ""}`} aria-pressed={status === v} onClick={() => setStatus(status === v ? "" : v)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <ShelfTabs
               shelves={shelves.map((s) => ({ id: s.id, name: s.name, count: s.books.length }))}
               onCreate={(name) =>
@@ -387,8 +452,14 @@ export function App() {
                   onRead={(b) => (READABLE.has(b.format) ? openReader(b.id) : window.open(api.fileUrl(b.id), "_blank", "noopener"))}
                 />
               ))}
-              {shelves.length === 0 && <p className="notice">No books match “{query}”.</p>}
+              {shelves.length === 0 && <p className="notice">No books match{q ? ` “${q}”` : " these filters"}.</p>}
             </div>
+            {q && answer && answer.notes.length > 0 && (
+              <section className="search-notes" aria-label="Matching notes">
+                <h2>In your notes</h2>
+                <NoteList hits={answer.notes} grouped={false} onOpen={(h) => openReader(h.book.id, noteTarget(h))} />
+              </section>
+            )}
           </>
         )}
       </main>
@@ -411,6 +482,17 @@ export function App() {
           onChanged={load}
           onToast={setToast}
         />
+      )}
+      {notesOpen && (
+        <Suspense fallback={null}>
+          <NotesPanel
+            onClose={() => setNotesOpen(false)}
+            onOpen={(h) => {
+              setNotesOpen(false);
+              openReader(h.book.id, noteTarget(h));
+            }}
+          />
+        </Suspense>
       )}
       {selecting && data && (
         <SelectionBar
@@ -450,7 +532,7 @@ function readFromHash(): { id: string; at: string | null } | null {
   return id ? { id, at: p.get("at") } : null;
 }
 
-function TopBar({ query, onQuery, onUpload }: { query: string; onQuery: (q: string) => void; onUpload: (f: File[]) => void }) {
+function TopBar({ query, onQuery, onUpload, onNotes }: { query: string; onQuery: (q: string) => void; onUpload: (f: File[]) => void; onNotes: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null);
   return (
     <header className="topbar">
@@ -466,6 +548,11 @@ function TopBar({ query, onQuery, onUpload }: { query: string; onQuery: (q: stri
         <input type="search" placeholder="Search books or authors" value={query} onChange={(e) => onQuery(e.target.value)} />
       </label>
       <div className="topbar__actions">
+        <button type="button" className="icon-btn" onClick={onNotes} aria-label="All notes" title="All notes">
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+            <path d="M3.5 2.5h9v11l-4.5-2.5-4.5 2.5z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          </svg>
+        </button>
         <SettingsMenu />
         <button type="button" className="btn btn--primary btn--add" onClick={() => fileRef.current?.click()} aria-label="Add books">
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
