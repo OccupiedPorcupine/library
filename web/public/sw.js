@@ -38,7 +38,9 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
-  // Always live: the API, book files and covers, and the login service's own paths.
+  // Always live: the API, book files and covers, and the login service's own paths. Book files
+  // (/api/books/<id>/file) are never stored here: ranges of them are kept by the app's own chunk store
+  // (web/src/lib/chunkStore.ts, cache "pdf-chunks-v1", which the cleanup above must not touch).
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/cdn-cgi/")) return;
 
   // Pages: the network first (so a new version and the login always win), the saved shell offline.

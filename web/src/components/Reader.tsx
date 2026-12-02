@@ -5,6 +5,7 @@ import { DEFAULT_TYPOGRAPHY, FONT_STACK, LINE_HEIGHT, loadTypography, MARGINS, s
 import { appIsDark, CONTENT, loadThemePref, resolveTheme, saveThemePref, THEMES, type ReaderTheme, type ResolvedTheme } from "../lib/readerTheme";
 import { findInText, MAX_HITS, type BookSearcher, type SearchHit } from "../lib/bookSearch";
 import { deviceName } from "../lib/device";
+import { pdfSource } from "../lib/pdfLoad";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
@@ -1098,7 +1099,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
       const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
       // Range requests: big PDFs show their first pages before the whole file arrives.
-      loaded = await pdfjs.getDocument({ url: api.fileUrl(book.id), disableAutoFetch: true, rangeChunkSize: 512 * 1024 }).promise;
+      loaded = await pdfjs.getDocument(await pdfSource(book.id, book.fileEtag)).promise;
       if (cancelled) return void loaded.destroy();
       const first = await loaded.getPage(1);
       const vp = first.getViewport({ scale: 1 });
