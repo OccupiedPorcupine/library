@@ -34,6 +34,8 @@ export interface BookDto {
   spineColor: string;
   progress: number;
   finishedAt: string | null;
+  /** When the reading position was last saved, for "Continue reading" (null if never read). */
+  progressUpdatedAt: string | null;
   addedAt: string;
 }
 
@@ -57,6 +59,9 @@ export interface BookDetailDto extends BookDto {
   /** True while a background online lookup is still due. */
   lookupPending: boolean;
   shelfIds: string[];
+  /** Exact position to resume at (CFI, or "page:N" for PDFs), and which device saved it. */
+  locator: string | null;
+  progressDevice: string | null;
 }
 
 export type MetadataPatch = Partial<Omit<BookMeta, "isbn10">>;
@@ -86,6 +91,7 @@ export function toDto(b: BookRow): BookDto {
     spineColor: b.spine_color,
     progress: b.progress,
     finishedAt: b.finished_at,
+    progressUpdatedAt: b.progress_updated_at,
     addedAt: b.added_at,
   };
 }
@@ -118,6 +124,8 @@ export function toDetailDto(b: BookRow, shelfIds: string[]): BookDetailDto {
     metaCheckedAt: b.meta_checked_at,
     lookupPending: false,
     shelfIds,
+    locator: b.locator,
+    progressDevice: b.progress_device,
   };
 }
 
@@ -824,17 +832,46 @@ export class Library {
     if (b.cover_key) await this.storage.delete(b.cover_key);
   }
 
-  setProgress(id: string, progress: number): BookDto {
-    this.getBook(id);
+  /**
+   * Save where the reader is (#7). The most recent write wins: `at` is the client's own time for the
+   * write (so a position queued offline and sent later doesn't overwrite a newer one), capped at the
+   * server's clock so a fast client clock can't win forever. An older write is ignored.
+   * A write without a locator clears the stored one: it would no longer match the new progress.
+   */
+  setProgress(id: string, progress: number, opts: { locator?: string | null; device?: string | null; at?: string | null } = {}): BookDto {
+    const b = this.getBook(id);
     const p = Math.min(1, Math.max(0, progress));
+    const nowMs = Date.now();
+    const clientMs = opts.at ? Date.parse(opts.at) : NaN;
+    const at = new Date(Number.isFinite(clientMs) ? Math.min(clientMs, nowMs) : nowMs).toISOString();
+    if (b.progress_updated_at && at < b.progress_updated_at) return toDto(b);
+    const locator = typeof opts.locator === "string" && opts.locator.length > 0 && opts.locator.length <= 4000 ? opts.locator : null;
+    const device = typeof opts.device === "string" && opts.device.trim() ? opts.device.trim().slice(0, 60) : null;
     this.db
       .prepare(
         `UPDATE books SET progress = ?,
            finished_at = CASE WHEN ? >= 1 THEN COALESCE(finished_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) ELSE NULL END,
+           locator = ?, progress_updated_at = ?, progress_device = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?`,
       )
-      .run(p, p, id);
+      .run(p, p, locator, at, device, id);
+    return toDto(this.getBook(id));
+  }
+
+  /** Mark a book finished (progress 100%, keeps the position) or unread (back to the start). */
+  setFinished(id: string, finished: boolean, device?: string | null): BookDto {
+    const b = this.getBook(id);
+    const dev = typeof device === "string" && device.trim() ? device.trim().slice(0, 60) : null;
+    this.db
+      .prepare(
+        `UPDATE books SET progress = ?,
+           finished_at = ${finished ? "COALESCE(finished_at, strftime('%Y-%m-%dT%H:%M:%fZ','now'))" : "NULL"},
+           locator = ?, progress_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), progress_device = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?`,
+      )
+      .run(finished ? 1 : 0, finished ? b.locator : null, dev, id);
     return toDto(this.getBook(id));
   }
 

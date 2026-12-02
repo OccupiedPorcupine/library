@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { api, type BookDetail, type FieldSource, type MetadataPatch, type TocEntry } from "../lib/api";
 import { isLight } from "../lib/color";
+import { deviceName } from "../lib/device";
 import { READABLE, tocTarget } from "./Reader";
 
 interface Props {
@@ -164,6 +165,15 @@ export function BookPanel({ bookId, onClose, onChanged, onRead, shelves }: Props
             busy={busy}
             onEdit={() => setEditing(true)}
             onRefresh={refresh}
+            onFinished={async (finished) => {
+              try {
+                await api.setFinished(book.id, finished, deviceName());
+                setBook(await api.book(book.id));
+                onChanged();
+              } catch (e) {
+                setNote(e instanceof Error ? e.message : "Couldn’t update that");
+              }
+            }}
             onRead={onRead}
             shelves={shelves}
             onShelves={async (ids) => {
@@ -208,6 +218,7 @@ function View({
   busy,
   onEdit,
   onRefresh,
+  onFinished,
   onRead,
   shelves,
   onShelves,
@@ -216,6 +227,7 @@ function View({
   busy: string;
   onEdit: () => void;
   onRefresh: () => void;
+  onFinished: (finished: boolean) => void;
   onRead: (at?: string) => void;
   shelves: { id: string; name: string }[];
   onShelves: (ids: string[]) => void;
@@ -269,6 +281,11 @@ function View({
             <button type="button" className="btn" onClick={onEdit}>
               Edit
             </button>
+            {(book.finishedAt || pct > 0) && (
+              <button type="button" className="btn" onClick={() => onFinished(!book.finishedAt)}>
+                {book.finishedAt ? "Mark unread" : "Mark finished"}
+              </button>
+            )}
             <button
               type="button"
               className="icon-btn icon-btn--lg"

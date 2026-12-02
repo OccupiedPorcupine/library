@@ -144,10 +144,26 @@ export async function buildApp(
     return reply.send(obj.stream);
   });
 
-  app.put<{ Params: { id: string }; Body: { progress: number } }>(
+  // Reading position (#7): a fraction, plus where exactly (`locator`), from which device, and when the
+  // client made the write. The latest write wins.
+  app.put<{ Params: { id: string }; Body: { progress: number; locator?: string; device?: string; at?: string } }>(
     "/api/books/:id/progress",
-    { schema: { body: { type: "object", required: ["progress"], properties: { progress: { type: "number" } } } } },
-    async (req) => library.setProgress(req.params.id, req.body.progress),
+    {
+      schema: {
+        body: {
+          type: "object",
+          required: ["progress"],
+          properties: { progress: { type: "number" }, locator: { type: "string" }, device: { type: "string" }, at: { type: "string" } },
+        },
+      },
+    },
+    async (req) => library.setProgress(req.params.id, req.body.progress, req.body),
+  );
+
+  app.put<{ Params: { id: string }; Body: { finished: boolean; device?: string } }>(
+    "/api/books/:id/finished",
+    { schema: { body: { type: "object", required: ["finished"], properties: { finished: { type: "boolean" }, device: { type: "string" } } } } },
+    async (req) => library.setFinished(req.params.id, req.body.finished, req.body.device),
   );
 
   app.put<{ Params: { id: string }; Body: { shelfIds: string[] } }>(

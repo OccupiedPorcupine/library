@@ -41,6 +41,12 @@ export interface BookRow {
   text_sample: string | null;
   /** When the AI pass ran; null means never. */
   ai_checked_at: string | null;
+  /** Exact reading position (CFI for ebooks, "page:N" for PDFs); null until a client reports one. */
+  locator: string | null;
+  /** When `progress` and `locator` were last written (the later of client and server clock, never in the future). */
+  progress_updated_at: string | null;
+  /** Name of the device that wrote them, e.g. "iPhone". */
+  progress_device: string | null;
 }
 
 export interface ShelfSuggestionRow {
@@ -125,6 +131,12 @@ const MIGRATIONS: string[] = [
     status     TEXT NOT NULL DEFAULT 'open',
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
   );
+  `,
+  // Reading position synced across devices (#7).
+  `
+  ALTER TABLE books ADD COLUMN locator TEXT;
+  ALTER TABLE books ADD COLUMN progress_updated_at TEXT;
+  ALTER TABLE books ADD COLUMN progress_device TEXT;
   `,
 ];
 
