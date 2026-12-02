@@ -43,6 +43,19 @@ export interface OnlineOptions {
 // A generic client name: no personal details go to outside services.
 const USER_AGENT = "library-selfhosted/0.1 (personal book library)";
 
+/** A lookup that failed with an HTTP error; `status` tells rate limiting (429) from an outage (5xx). */
+export class LookupError extends Error {
+  constructor(
+    public source: OnlineSource | "covers",
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const sourceOf = (url: string): OnlineSource => (url.includes("googleapis.com") ? "googlebooks" : "openlibrary");
+
 async function getJson<T>(url: string, opts: OnlineOptions): Promise<T | null> {
   const f = opts.fetch ?? fetch;
   const res = await f(url, {
@@ -50,7 +63,7 @@ async function getJson<T>(url: string, opts: OnlineOptions): Promise<T | null> {
     signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
   });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
+  if (!res.ok) throw new LookupError(sourceOf(url), res.status, `${new URL(url).host} answered ${res.status}`);
   return (await res.json()) as T;
 }
 

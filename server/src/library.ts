@@ -9,7 +9,7 @@ import { type AiOptions, aiChat, aiEnabled, aiMetadata, aiSortShelves, CHAT_ACTI
 import { type BookMeta, fromFile, isJunkMeta, META_FIELDS, mergeAi, mergeOnline, type MetaField, type Sources, wantsOnlineCover } from "./metadata/enrich.js";
 import { spineColorFromCover } from "./metadata/color.js";
 import { parseIsbn } from "./metadata/isbn.js";
-import { googleBooks, type LookupQuery, openLibrary, type OnlineMeta, type OnlineOptions } from "./metadata/online.js";
+import { googleBooks, LookupError, type LookupQuery, openLibrary, type OnlineMeta, type OnlineOptions } from "./metadata/online.js";
 import type { Storage } from "./storage/index.js";
 
 /** Cloth-binding colours for CSS-drawn spines (see docs/performance.md: spines need no images). */
@@ -148,6 +148,8 @@ export interface LibraryOptions {
   aiAutoShelve?: boolean;
   /** Run the background pass after uploads (off in tests, which call the steps directly). */
   background?: boolean;
+  /** First wait before retrying Google Books lookups that were rate limited; doubles up to an hour. Default 1 minute. */
+  googleRetryMs?: number;
 }
 
 /** Pause between books in the background queue, to be polite to the free APIs. */
@@ -400,14 +402,22 @@ export class Library {
     };
     const results: OnlineMeta[] = [];
     const errors: string[] = [];
+    let rateLimited = false;
     for (const lookup of [openLibrary, googleBooks]) {
+      const source = lookup === openLibrary ? "openlibrary" : "googlebooks";
       try {
         const r = await lookup(q, this.opts.onlineOptions);
         if (r) results.push(r);
       } catch (e) {
         errors.push((e as Error).message);
+        const status = e instanceof LookupError ? e.status : "network";
+        this.opts.log?.(`online lookup failed: source=${source} status=${status} book=${id}`);
+        if (source === "googlebooks" && status === 429) rateLimited = true;
       }
     }
+    // Remember a Google 429 so the book is looked up again later (a clean run clears the mark).
+    this.db.prepare("UPDATE books SET google_retry = ? WHERE id = ?").run(rateLimited ? 1 : 0, id);
+    if (rateLimited) this.scheduleGoogleRetry();
     // Only fail loudly when every source errored; "no match" is a normal outcome.
     if (!results.length && errors.length === 2) {
       this.opts.log?.(`metadata lookup failed for ${id}: ${errors.join("; ")}`);
@@ -431,6 +441,49 @@ export class Library {
     }
     this.saveMeta(id, m, sources, true);
     return this.getDetail(id);
+  }
+
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryRound = 0;
+
+  /** Looks up again, one at a time, every book Google Books rate limited. Stops at the next 429. Returns how many were done. */
+  async retryGoogleLookups(): Promise<number> {
+    const ids = (this.db.prepare("SELECT id FROM books WHERE google_retry = 1 ORDER BY added_at").all() as { id: string }[]).map((r) => r.id);
+    let done = 0;
+    for (const id of ids) {
+      if (this.closed) break;
+      try {
+        await this.refreshMetadata(id);
+      } catch (e) {
+        if (!(e instanceof HttpError && e.statusCode === 404)) this.opts.log?.(`google retry for ${id}`, e);
+      }
+      // refreshMetadata clears the mark on a clean answer and sets it again on another 429.
+      if (this.getBookOrNull(id)?.google_retry) break;
+      done++;
+      await new Promise((r) => setTimeout(r, QUEUE_GAP_MS));
+    }
+    return done;
+  }
+
+  private getBookOrNull(id: string): BookRow | undefined {
+    return this.db.prepare("SELECT * FROM books WHERE id = ?").get(id) as BookRow | undefined;
+  }
+
+  /** Tries the rate-limited books again after a wait that doubles each time Google says no again, up to an hour. */
+  private scheduleGoogleRetry(): void {
+    if (this.retryTimer || this.closed || this.opts.background === false || !this.opts.online) return;
+    const delay = Math.min((this.opts.googleRetryMs ?? 60_000) * 2 ** this.retryRound, 3_600_000);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.retryGoogleLookups()
+        .then(() => {
+          const left = (this.db.prepare("SELECT COUNT(*) AS n FROM books WHERE google_retry = 1").get() as { n: number }).n;
+          if (left) (this.retryRound++, this.scheduleGoogleRetry());
+          else this.retryRound = 0;
+        })
+        .catch((e) => this.opts.log?.("google retry", e));
+    }, delay);
+    this.retryTimer.unref();
   }
 
   private async downloadCover(urls: string[]): Promise<{ data: Buffer; type: { ext: string; contentType: string } } | null> {
@@ -818,9 +871,15 @@ export class Library {
       )
       .all(this.opts.online ? 1 : 0, ai ? 1 : 0) as { id: string }[];
     for (const { id } of ids) this.enqueue(id);
+    // With a key the quota is much higher, so books Google turned away earlier are worth another go now.
+    if (this.opts.online && this.opts.onlineOptions?.googleBooksKey && this.opts.background !== false) {
+      void this.retryGoogleLookups().catch((e) => this.opts.log?.("google retry at startup", e));
+    }
   }
 
   close(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
     this.closed = true;
     this.queue = [];
   }
