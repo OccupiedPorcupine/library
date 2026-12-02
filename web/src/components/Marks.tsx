@@ -220,6 +220,15 @@ export function BookmarkIcon({ filled = false }: { filled?: boolean }) {
   );
 }
 
+export function SearchIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
+      <circle cx="6.8" cy="6.8" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10.4 10.4 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function NotesIcon() {
   return (
     <svg width="16" height="14" viewBox="0 0 16 14" aria-hidden>

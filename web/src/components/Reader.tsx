@@ -3,13 +3,15 @@ import type { FoliateView } from "foliate-js/view.js";
 import { api, type BookDetail, type TocEntry } from "../lib/api";
 import { DEFAULT_TYPOGRAPHY, FONT_STACK, LINE_HEIGHT, loadTypography, MARGINS, saveTypography, type TypeFlow, type TypeFont, type TypeMargin, type Typography } from "../lib/typography";
 import { appIsDark, CONTENT, loadThemePref, resolveTheme, saveThemePref, THEMES, type ReaderTheme, type ResolvedTheme } from "../lib/readerTheme";
+import { findInText, MAX_HITS, type BookSearcher, type SearchHit } from "../lib/bookSearch";
 import { deviceName } from "../lib/device";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
 import { drawPdfMarks, textLayer, watchPdfSelection } from "../lib/pdfMarks";
-import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SelectionMenu } from "./Marks";
+import { ReaderSearch } from "./ReaderSearch";
+import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu } from "./Marks";
 
 /** Formats the in-app reader can open. Anything else opens as a raw file. */
 export const READABLE = new Set(["epub", "mobi", "azw3", "fb2", "cbz", "pdf", "txt", "md"]);
@@ -200,6 +202,14 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const [zoomNote, setZoomNote] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
   const [typeOpen, setTypeOpen] = useState(false);
+  // Search in this book (#12). Kept here so closing the panel doesn't lose the results.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sq, setSq] = useState("");
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [sstate, setSstate] = useState<"idle" | "searching" | "done">("idle");
+  const [sprog, setSprog] = useState(0);
+  const searchRef = useRef<BookSearcher | null>(null);
+  const searchRun = useRef(0);
   const [themePref, setThemePref] = useState(loadThemePref);
   const [appDark, setAppDark] = useState(appIsDark);
   useEffect(() => {
@@ -257,9 +267,18 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     setFitOpen(false);
   };
   // Cmd/Ctrl + = / - / 0 zoom instead of the browser's page zoom, which would break the layout.
+  const canSearchRef = useRef(false);
   const zoomKey = useCallback(
     (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      // Cmd/Ctrl + F searches the book instead of the page around it (#12).
+      if (e.key.toLowerCase() === "f" && !e.shiftKey && canSearchRef.current) {
+        e.preventDefault();
+        setSearchOpen(true);
+        setTypeOpen(false);
+        setFitOpen(false);
+        return;
+      }
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea")) return;
       const step = zoomLimits(format).step;
       if (e.key === "=" || e.key === "+") setZoom(zoomRef.current + step);
@@ -270,6 +289,44 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     },
     [format, setZoom],
   );
+  const canSearch = !!book && READABLE.has(book.format) && book.format !== "cbz";
+  canSearchRef.current = canSearch;
+  const clearSearch = useCallback(() => {
+    searchRun.current++;
+    searchRef.current?.clear();
+    setSq("");
+    setHits([]);
+    setSstate("idle");
+  }, []);
+  // Search a moment after typing stops; a newer query cancels the older one.
+  useEffect(() => {
+    const q = sq.trim();
+    const id = ++searchRun.current;
+    searchRef.current?.clear();
+    setHits([]);
+    setSprog(0);
+    if (q.length < 2) return void setSstate("idle");
+    setSstate("searching");
+    const t = window.setTimeout(() => {
+      const s = searchRef.current;
+      if (!s) return setSstate("idle");
+      void s
+        .run(
+          q,
+          (h) => id === searchRun.current && setHits((prev) => (prev.length >= MAX_HITS ? prev : [...prev, ...h].slice(0, MAX_HITS))),
+          (p) => id === searchRun.current && setSprog(p),
+          () => id !== searchRun.current,
+        )
+        .catch(() => {})
+        .then(() => id === searchRun.current && setSstate("done"));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [sq]);
+  const goToHit = (h: SearchHit) => {
+    searchRef.current?.go(h);
+    // On a phone the list would cover the page it just jumped to.
+    if (matchMedia("(max-width: 640px)").matches) setSearchOpen(false);
+  };
   // The Fit and Aa menus close on a press anywhere outside them and their buttons.
   useEffect(() => {
     if (!fitOpen && !typeOpen) return;
@@ -395,6 +452,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       if (menu) (setMenu(null), clearSel.current());
       else if (fitOpen) setFitOpen(false);
       else if (typeOpen) setTypeOpen(false);
+      else if (searchOpen) setSearchOpen(false);
       else if (marksOpen) setMarksOpen(false);
       else if (tocOpen) setTocOpen(false);
       else onClose();
@@ -406,7 +464,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       document.removeEventListener("keydown", key);
       document.documentElement.style.overflow = overflow;
     };
-  }, [onClose, tocOpen, marksOpen, menu, fitOpen, typeOpen]);
+  }, [onClose, tocOpen, marksOpen, menu, fitOpen, typeOpen, searchOpen]);
 
   // Where to open: a link's own target, else this device's last spot, else (a device that has never
   // opened it) the spot the server has from elsewhere.
@@ -468,6 +526,19 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         )}
         {book && READABLE.has(book.format) && (
           <>
+            {canSearch && (
+              <button
+                type="button"
+                className="icon-btn"
+                data-search-toggle
+                onClick={() => (setSearchOpen((o) => !o), setTypeOpen(false), setFitOpen(false), setTocOpen(false), setMarksOpen(false))}
+                aria-expanded={searchOpen}
+                aria-label="Search in this book"
+                title="Search in this book (Cmd/Ctrl + F)"
+              >
+                <SearchIcon />
+              </button>
+            )}
             <button
               type="button"
               className={`icon-btn reader__mark${bookmarkHere ? " is-on" : ""}`}
@@ -508,15 +579,16 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         </div>
       )}
 
+      {searchOpen && canSearch && <ReaderSearch query={sq} onQuery={setSq} hits={hits} state={sstate} progress={sprog} onGo={goToHit} onClear={clearSearch} />}
       {typeOpen && book && !pageZoom(book.format) && <TypePanel t={typo} onChange={updateTypo} theme={themePref} onTheme={pickTheme} />}
 
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
-          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book?.format === "cbz" && theme !== "light" && <div className="reader__dim" aria-hidden />}
         {bookmarkHere && <span className="reader__ribbon" aria-hidden />}
@@ -645,6 +717,8 @@ interface EngineProps {
   start: string | null;
   goRef: React.MutableRefObject<(target: string) => void>;
   onReport: (fraction: number, resumeAt: string, label?: string, page?: Pages) => void;
+  /** The engine fills this in: how to search this book (#12). */
+  searchRef: React.MutableRefObject<BookSearcher | null>;
   /** The engine fills this in: jump to a fraction (0 to 1) of the book, for the scrubber (#4). */
   seekRef: React.MutableRefObject<(fraction: number) => void>;
   onError: (msg: string) => void;
@@ -747,7 +821,7 @@ function bookCss(theme: ResolvedTheme, size = 1, t: Typography = DEFAULT_TYPOGRA
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, seekRef, zoomKey, typo, theme, marks, markList, clearSel }: EngineProps) {
+function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, seekRef, searchRef, zoomKey, typo, theme, marks, markList, clearSel }: EngineProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
   const marksLayer = useRef<ReturnType<typeof attachFoliateMarks> | null>(null);
@@ -942,6 +1016,23 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       view.renderer.setStyles?.(bookCss(themeRef.current, zoomRef.current, typeRef.current));
       goRef.current = (target) => void view.goTo(target);
       seekRef.current = (f) => void view.goToFraction(f);
+      searchRef.current = {
+        async run(query, onHits, onProgress, cancelled) {
+          let found = 0;
+          for await (const r of view.search({ query })) {
+            if (cancelled()) return view.clearSearch();
+            if (r === "done") break;
+            if ("progress" in r) onProgress(r.progress);
+            else {
+              onHits(r.subitems.map((s) => ({ id: s.cfi, label: r.label?.trim() || "", pre: s.excerpt.pre, match: s.excerpt.match, post: s.excerpt.post, target: s.cfi })));
+              found += r.subitems.length;
+              if (found >= MAX_HITS) break;
+            }
+          }
+        },
+        go: (hit) => void view.goTo(hit.target),
+        clear: () => view.clearSearch(),
+      };
       // A saved spot can stop fitting (e.g. a book repacked from comic to EPUB): start over then.
       if (start) await view.init({ lastLocation: start }).catch(() => view.init({ showTextStart: true }));
       else await view.init({ showTextStart: true });
@@ -988,7 +1079,7 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, seekRef, theme, marks, markList, clearSel }: EngineProps) {
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, seekRef, searchRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [pageW, setPageW] = useState(612);
@@ -1084,6 +1175,38 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
       goRef.current(String(Math.min(pages, Math.max(1, Math.round(f * (pages - 1)) + 1))));
     };
   }, [goRef, seekRef, goToPage, doc]);
+
+  // Search the text of every page (#12), page by page so the first matches show quickly.
+  const pageText = useRef(new Map<number, string>());
+  useEffect(() => {
+    pageText.current.clear();
+    if (!doc) return;
+    searchRef.current = {
+      async run(query, onHits, onProgress, cancelled) {
+        const q = query.replace(/\s+/g, " ");
+        let found = 0;
+        for (let n = 1; n <= doc.numPages; n++) {
+          if (cancelled()) return;
+          let text = pageText.current.get(n);
+          if (text === undefined) {
+            const content = await (await doc.getPage(n)).getTextContent();
+            text = content.items.map((it) => ("str" in it ? it.str + (it.hasEOL ? " " : "") : "")).join(" ").replace(/\s+/g, " ");
+            pageText.current.set(n, text);
+          }
+          const hits = findInText(text, q, `Page ${n}`, String(n), MAX_HITS - found);
+          found += hits.length;
+          if (hits.length) onHits(hits);
+          onProgress(n / doc.numPages);
+          if (found >= MAX_HITS) return;
+        }
+      },
+      go: (hit) => goRef.current(hit.target),
+      clear: () => {},
+    };
+    return () => {
+      searchRef.current = null;
+    };
+  }, [doc, searchRef, goRef]);
 
   // Open on the saved page. Later size changes keep their place through the spot tracking above.
   useLayoutEffect(() => {

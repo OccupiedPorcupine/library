@@ -51,6 +51,11 @@ export function attachFoliateMarks(view: FoliateView, bridge: () => MarksBridge,
 
   view.addEventListener("draw-annotation", (e) => {
     const { draw: paint, annotation } = (e as CustomEvent<{ draw: Draw; annotation: { value: string } }>).detail;
+    // A search match (#12), not a saved highlight: a plain amber wash.
+    if (annotation.value.startsWith("foliate-search:")) {
+      if (O) paint(drawer(O, false), { color: "rgba(255, 183, 30, 0.5)" });
+      return;
+    }
     const a = byLocator().get(annotation.value);
     if (!a || !O) return;
     paint(drawer(O, !!a.note), { color: swatch(a.color, dark()) });
