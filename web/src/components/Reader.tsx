@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import type { FoliateView } from "foliate-js/view.js";
 import { api, type BookDetail, type TocEntry } from "../lib/api";
 import { DEFAULT_TYPOGRAPHY, FONT_STACK, LINE_HEIGHT, loadTypography, MARGINS, saveTypography, type TypeFlow, type TypeFont, type TypeMargin, type Typography } from "../lib/typography";
+import { appIsDark, CONTENT, loadThemePref, resolveTheme, saveThemePref, THEMES, type ReaderTheme, type ResolvedTheme } from "../lib/readerTheme";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
@@ -72,9 +73,10 @@ const savedTextSize = () => {
   }
 };
 
-const isDark = () =>
-  document.documentElement.dataset.theme === "dark" ||
-  (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+// Whether the reader's own theme is dark. Set while a Reader is open so the highlight colours
+// (drawn outside React) follow the reader's theme, not just the app's.
+let activeDark: boolean | null = null;
+const isDark = () => activeDark ?? appIsDark();
 
 /**
  * A minimal reader shell (groundwork for #4): one top bar and contents list for every format.
@@ -178,6 +180,20 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const [zoomNote, setZoomNote] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
   const [typeOpen, setTypeOpen] = useState(false);
+  const [themePref, setThemePref] = useState(loadThemePref);
+  const [appDark, setAppDark] = useState(appIsDark);
+  useEffect(() => {
+    const mq = matchMedia("(prefers-color-scheme: dark)");
+    const update = () => setAppDark(appIsDark());
+    mq.addEventListener("change", update);
+    const mo = new MutationObserver(update);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => (mq.removeEventListener("change", update), mo.disconnect());
+  }, []);
+  const theme = resolveTheme(themePref, appDark);
+  activeDark = CONTENT[theme].dark;
+  useEffect(() => () => void (activeDark = null), []);
+  const pickTheme = useCallback((t: ReaderTheme) => (setThemePref(t), saveThemePref(t)), []);
   const [typo, setTypo] = useState(loadTypography);
   const updateTypo = useCallback((patch: Partial<Typography>) => {
     setTypo((t) => {
@@ -323,7 +339,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const pct = Math.round(where.fraction * 100);
 
   return (
-    <div className="reader" ref={rootRef} role="dialog" aria-modal="true" aria-label={book ? `Reading ${book.title}` : "Reader"}>
+    <div className="reader" ref={rootRef} data-reader-theme={theme} role="dialog" aria-modal="true" aria-label={book ? `Reading ${book.title}` : "Reader"}>
       <header className="reader__bar">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to book details">
           <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden>
@@ -360,8 +376,8 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
               </button>
             )}
             {pageZoom(book.format) && (
-              <button type="button" className="icon-btn reader__fit-btn" data-fit-toggle onClick={() => (setFitOpen((o) => !o), setTypeOpen(false))} aria-haspopup="menu" aria-expanded={fitOpen} aria-label="Fit options" title="Fit options (Cmd/Ctrl + 0 resets)">
-                Fit
+              <button type="button" className="icon-btn reader__fit-btn" data-fit-toggle onClick={() => (setFitOpen((o) => !o), setTypeOpen(false))} aria-haspopup="menu" aria-expanded={fitOpen} aria-label="View options" title="Fit and theme (Cmd/Ctrl + 0 resets zoom)">
+                View
               </button>
             )}
           </div>
@@ -398,25 +414,27 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       </header>
 
       {fitOpen && book && pageZoom(book.format) && (
-        <div className="reader__fit" data-fit-menu role="menu" aria-label="Fit options">
+        <div className="reader__fit" data-fit-menu role="menu" aria-label="View options">
           {(Object.keys(FIT_LABEL) as FitMode[]).map((m) => (
             <button key={m} type="button" role="menuitem" onClick={() => fit(m)}>
               {FIT_LABEL[m]}
             </button>
           ))}
+          <ThemeRow value={themePref} onChange={pickTheme} />
         </div>
       )}
 
-      {typeOpen && book && !pageZoom(book.format) && <TypePanel t={typo} onChange={updateTypo} />}
+      {typeOpen && book && !pageZoom(book.format) && <TypePanel t={typo} onChange={updateTypo} theme={themePref} onTheme={pickTheme} />}
 
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} typo={typo} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
-          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} typo={typo} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
+        {book?.format === "cbz" && theme !== "light" && <div className="reader__dim" aria-hidden />}
         {bookmarkHere && <span className="reader__ribbon" aria-hidden />}
         {marks.error && (
           <div className="reader__toast" role="status" onClick={marks.clearError}>
@@ -511,6 +529,8 @@ interface EngineProps {
   originRef: React.MutableRefObject<Point | null>;
   /** Reading settings for reflowable books. */
   typo: Typography;
+  /** The theme in force (Auto already resolved against the app's). */
+  theme: ResolvedTheme;
   /** Cmd/Ctrl + = - 0, for keys pressed inside the book's own frames. */
   zoomKey: (e: KeyboardEvent) => void;
   /** Highlights to draw, and where to report selections and taps on highlights (#48). */
@@ -519,8 +539,22 @@ interface EngineProps {
   clearSel: React.MutableRefObject<() => void>;
 }
 
+/** Auto / Light / Sepia / Dark / Black, for every format. */
+function ThemeRow({ value, onChange }: { value: ReaderTheme; onChange: (t: ReaderTheme) => void }) {
+  return (
+    <div className="reader__themes" role="group" aria-label="Theme">
+      {THEMES.map((t) => (
+        <button key={t.id} type="button" className="reader__theme" data-swatch={t.id} aria-pressed={value === t.id} onClick={() => onChange(t.id)}>
+          <span className="reader__theme-dot" aria-hidden />
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Reading settings for reflowable books: font, line height, margins, justification, layout. */
-function TypePanel({ t, onChange }: { t: Typography; onChange: (patch: Partial<Typography>) => void }) {
+function TypePanel({ t, onChange, theme, onTheme }: { t: Typography; onChange: (patch: Partial<Typography>) => void; theme: ReaderTheme; onTheme: (t: ReaderTheme) => void }) {
   const seg = <V extends string>(label: string, value: V, options: [V, string][], set: (v: V) => void) => (
     <div className="reader__type-row" role="group" aria-label={label}>
       <span className="reader__type-label">{label}</span>
@@ -535,6 +569,7 @@ function TypePanel({ t, onChange }: { t: Typography; onChange: (patch: Partial<T
   );
   return (
     <div className="reader__type" data-type-menu role="dialog" aria-label="Reading settings">
+      <ThemeRow value={theme} onChange={onTheme} />
       {seg<TypeFont>("Font", t.font, [["book", "Book"], ["serif", "Serif"], ["sans", "Sans"]], (font) => onChange({ font }))}
       <label className="reader__type-row">
         <span className="reader__type-label">Line height</span>
@@ -561,22 +596,24 @@ const MIME: Record<string, string> = {
   azw3: "application/vnd.amazon.ebook",
 };
 
-function bookCss(dark: boolean, size = 1, t: Typography = DEFAULT_TYPOGRAPHY) {
+function bookCss(theme: ResolvedTheme, size = 1, t: Typography = DEFAULT_TYPOGRAPHY) {
+  const c = CONTENT[theme];
+  const dark = c.dark;
   return `
     html { color-scheme: ${dark ? "dark" : "light"}; }
-    html, body { background: transparent !important; color: ${dark ? "#e6e3dc" : "#1d1f24"} !important; }
+    html, body { background: transparent !important; color: ${c.fg} !important; }
     body { font-size: ${(1.08 * size).toFixed(3)}em; line-height: ${t.lineHeight}; }
     ${t.font === "book" ? "" : `html, body, p, li, blockquote, div, span, h1, h2, h3, h4, h5, h6 { font-family: ${FONT_STACK[t.font]} !important; }`}
     p, li, blockquote, dd { line-height: ${t.lineHeight} !important; }
     ${t.justify ? "p, li, blockquote, dd { text-align: justify !important; hyphens: auto; -webkit-hyphens: auto; }" : ""}
-    a:link, a:visited { color: ${dark ? "#e0b46a" : "#1d2b44"} !important; }
+    a:link, a:visited { color: ${c.link} !important; }
     img, svg { ${dark ? "filter: brightness(.9);" : ""} }
   `;
 }
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, zoomKey, typo, marks, markList, clearSel }: EngineProps) {
+function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, zoomKey, typo, theme, marks, markList, clearSel }: EngineProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
   const marksLayer = useRef<ReturnType<typeof attachFoliateMarks> | null>(null);
@@ -589,6 +626,8 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
   zoomRef.current = zoom;
   const typeRef = useRef(typo);
   typeRef.current = typo;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   // Typography (#5): font, line height and justification go in the book's stylesheet; margins and
   // paginated/scrolled are renderer attributes. Re-laying out can move the page, so go back to where
   // the reader was afterwards.
@@ -602,7 +641,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
     r.setAttribute("margin", `${m.margin}px`);
     r.setAttribute("max-inline-size", `${m.maxInline}px`);
     r.setAttribute("flow", t.flow);
-    r.setStyles(bookCss(isDark(), zoomRef.current, t));
+    r.setStyles(bookCss(themeRef.current, zoomRef.current, t));
     // Foliate lays the new styles out a beat later; going back before that would be undone by it.
     if (at) window.setTimeout(() => void view.goTo(at), 150);
   };
@@ -611,9 +650,14 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
     typeApplied.current = typo;
     applyTypography(typo);
   }, [typo]);
+  // A new theme recolours the book's text and its highlights.
+  useEffect(() => {
+    viewRef.current?.renderer?.setStyles?.(bookCss(theme, zoomRef.current, typeRef.current));
+    marksLayer.current?.redrawAll();
+  }, [theme]);
   // A new text size re-lays the book out around the current spot.
   useEffect(() => {
-    viewRef.current?.renderer?.setStyles?.(bookCss(isDark(), zoom, typeRef.current));
+    viewRef.current?.renderer?.setStyles?.(bookCss(themeRef.current, zoom, typeRef.current));
   }, [zoom]);
 
   // Comics (fixed layout) zoom through the renderer's own `zoom` attribute. 1 means "fit the page";
@@ -761,7 +805,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       view.renderer.setAttribute("gap", "6%");
       if (typeRef.current.flow === "scrolled" && view.renderer.setStyles) view.renderer.setAttribute("flow", "scrolled");
       // Fixed-layout (pre-paginated) books get a renderer without setStyles.
-      view.renderer.setStyles?.(bookCss(isDark(), zoomRef.current, typeRef.current));
+      view.renderer.setStyles?.(bookCss(themeRef.current, zoomRef.current, typeRef.current));
       goRef.current = (target) => void view.goTo(target);
       // A saved spot can stop fitting (e.g. a book repacked from comic to EPUB): start over then.
       if (start) await view.init({ lastLocation: start }).catch(() => view.init({ showTextStart: true }));
@@ -770,17 +814,10 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       if (zoomRef.current !== 1) applyZoomRef.current(zoomRef.current);
     })().catch((e: Error) => !cancelled && onError(e.message));
 
-    const theme = matchMedia("(prefers-color-scheme: dark)");
-    const retheme = () => {
-      viewRef.current?.renderer?.setStyles?.(bookCss(isDark(), zoomRef.current, typeRef.current));
-      marksLayer.current?.redrawAll();
-    };
-    theme.addEventListener("change", retheme);
     return () => {
       cancelled = true;
       clearTimeout(idle);
       host.removeEventListener("wheel", swipe);
-      theme.removeEventListener("change", retheme);
       viewRef.current?.close();
       viewRef.current?.remove();
       viewRef.current = null;
@@ -816,7 +853,7 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, marks, markList, clearSel }: EngineProps) {
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [pageW, setPageW] = useState(612);
@@ -976,7 +1013,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
     scrollRef.current?.querySelectorAll<HTMLElement>(".pdf-page[data-page]").forEach((slot) => {
       if (slot.firstChild) drawPdfMarks(slot, markList, isDark());
     });
-  }, [markList]);
+  }, [markList, theme]);
   useEffect(() => {
     const root = scrollRef.current;
     if (!doc || !root) return;
