@@ -17,6 +17,7 @@ declare module "foliate-js/view.js" {
     open(file: File | Blob | string | object): Promise<void>;
     init(opts: { lastLocation?: string; showTextStart?: boolean }): Promise<void>;
     goTo(target: string | number): Promise<unknown>;
+    goToFraction(fraction: number): Promise<void>;
     goLeft(): Promise<void>;
     goRight(): Promise<void>;
     close(): void;
