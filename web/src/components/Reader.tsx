@@ -12,6 +12,7 @@ import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
 import { drawPdfMarks, paintSearch, searchWords, textLayer, watchPdfSelection } from "../lib/pdfMarks";
 import { ReaderSearch } from "./ReaderSearch";
+import { PageLabels } from "../lib/pageLabels";
 import { serial, ThumbStrip, type ThumbSource } from "./ThumbStrip";
 import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu, ThumbsIcon } from "./Marks";
 
@@ -217,6 +218,20 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const [sstate, setSstate] = useState<"idle" | "searching" | "done">("idle");
   const [sprog, setSprog] = useState(0);
   const [snote, setSnote] = useState<string | null>(null);
+  // The book's printed page numbers (PDFs, #76): shown instead of the position in the file.
+  const [labels, setLabels] = useState<PageLabels | null>(null);
+  useEffect(() => {
+    if (!isPdf) return;
+    let live = true;
+    void api
+      .pageLabels(bookId)
+      .then((i) => live && setLabels(i.numbered > 0 ? new PageLabels(i) : null))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [bookId, isPdf]);
+  const [goto, setGoto] = useState<string | null>(null);
   const searchRef = useRef<BookSearcher | null>(null);
   // Page thumbnails strip, for PDFs and comics (#6).
   const thumbRef = useRef<ThumbSource | null>(null);
@@ -557,7 +572,8 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   // "p. 3 / 8" for pages, "42%" otherwise; while dragging, where it would land.
   const shown = scrub ?? where.fraction;
   const total = where.page?.pages;
-  const scrubLabel = total ? `p. ${scrub === null ? where.page!.page : Math.min(total, Math.max(1, Math.round(shown * (total - 1)) + 1))} / ${total}` : `${Math.round(shown * 100)}%`;
+  const shownPage = total ? (scrub === null ? where.page!.page : Math.min(total, Math.max(1, Math.round(shown * (total - 1)) + 1))) : 0;
+  const scrubLabel = total ? (labels ? labels.line(shownPage, total) : `p. ${shownPage} / ${total}`) : `${Math.round(shown * 100)}%`;
   const commitScrub = () => {
     if (scrub === null) return;
     seekRef.current(scrub);
@@ -682,7 +698,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} paged={pdfPaged} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} labels={labels} paged={pdfPaged} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
           <FoliateViewer key={`${book.id}:${rtl ? "rtl" : "ltr"}`} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
@@ -711,7 +727,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
 
       <footer className="reader__foot">
         {book && pageZoom(book.format) && where.page && stripOpen && thumbRef.current && (
-          <ThumbStrip source={thumbRef.current} current={where.page.page} rtl={rtl} kind={book.format === "pdf" ? "pdf" : "cbz"} />
+          <ThumbStrip source={thumbRef.current} current={where.page.page} rtl={rtl} kind={book.format === "pdf" ? "pdf" : "cbz"} label={labels?.active ? (n) => labels.short(n) : undefined} />
         )}
         {book && pageZoom(book.format) && where.page && (
           <button type="button" className="icon-btn reader__strip-btn" onClick={toggleStrip} aria-pressed={stripOpen} aria-label="Page thumbnails" title="Page thumbnails">
@@ -734,7 +750,38 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
           onKeyUp={commitScrub}
           onBlur={commitScrub}
         />
-        <span className="reader__pct">{scrubLabel}</span>
+        {isPdf && where.page ? (
+          goto !== null ? (
+            <form
+              className="reader__goto"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const n = labels ? labels.find(goto, where.page!.pages) : /^\d+$/.test(goto.trim()) && Number(goto) >= 1 && Number(goto) <= where.page!.pages ? Number(goto) : null;
+                if (n === null) return void setGoto(goto.trim() ? `${goto} ` : null);
+                goRef.current(String(n));
+                setGoto(null);
+              }}
+            >
+              <input
+                autoFocus
+                value={goto}
+                onChange={(e) => setGoto(e.target.value)}
+                onBlur={() => setGoto(null)}
+                onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setGoto(null))}
+                aria-label="Go to page"
+                aria-invalid={goto.endsWith(" ")}
+                placeholder={labels?.active ? "Printed page" : "Page"}
+                inputMode="text"
+              />
+            </form>
+          ) : (
+            <button type="button" className="reader__pct reader__pct--btn" onClick={() => setGoto("")} title="Go to a page" aria-label={`${scrubLabel}. Go to a page`}>
+              {scrubLabel}
+            </button>
+          )
+        ) : (
+          <span className="reader__pct">{scrubLabel}</span>
+        )}
       </footer>
 
       {jump && (
@@ -805,7 +852,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
                     onClick={() => target && (goRef.current(target), setTocOpen(false))}
                   >
                     <span className="toc__title">{t.title}</span>
-                    {t.page != null && <span className="toc__page">{t.page}</span>}
+                    {t.page != null && <span className="toc__page">{labels?.short(t.page) ?? t.page}</span>}
                   </button>
                 </li>
               );
@@ -835,6 +882,8 @@ interface EngineProps {
   preview: number | null;
   /** The preview comes from a button or key step (animate it) rather than fingers (follow them). */
   smooth?: boolean;
+  /** PDFs: the printed page numbers, once known (#76). */
+  labels?: PageLabels | null;
   /** PDFs: one page at a time (#68) rather than one long scroll. */
   paged?: boolean;
   /** Pinch handling for content the reader's own listeners can't see (the book's frames). */
@@ -1217,7 +1266,7 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth, paged = false, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth, labels, paged = false, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [pageW, setPageW] = useState(612);
@@ -1233,6 +1282,8 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   pagedRef.current = paged;
   const pagedSync = useRef<(() => void) | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const labelsRef = useRef(labels);
+  labelsRef.current = labels;
   // The search words painted on the pages (#70); repainted as pages are drawn.
   const searchWordsRef = useRef<string[]>([]);
   const paintRef = useRef(() => {});
@@ -1322,9 +1373,12 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     (page: number) => {
       if (!doc) return;
       const label = [...book.toc].reverse().find((t) => t.page != null && t.page <= page)?.title;
-      onReport(doc.numPages > 1 ? (page - 1) / (doc.numPages - 1) : 1, String(page), label ? `${label} · p. ${page}` : `Page ${page} of ${doc.numPages}`, { page, pages: doc.numPages });
+      // The printed number leads; the file position follows only when it differs (#76).
+      const shown = labels?.of(page);
+      const where = shown && shown !== String(page) ? `p. ${shown} (${page} of ${doc.numPages})` : `Page ${page} of ${doc.numPages}`;
+      onReport(doc.numPages > 1 ? (page - 1) / (doc.numPages - 1) : 1, String(page), label ? `${label} · p. ${shown || page}` : where, { page, pages: doc.numPages });
     },
-    [doc, book.toc, onReport],
+    [doc, book.toc, onReport, labels],
   );
 
   // Show page p (paged mode). `dir` is which way the reader is going, for where the next page starts.
@@ -1397,7 +1451,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           if (cancelled()) return;
           if (r.state === "none") return { note: "This PDF has no searchable text." };
           if (r.state === "ready") {
-            onHits([...r.hits].sort((a, b) => a.page - b.page).map((h) => ({ id: `p${h.page}`, label: `Page ${h.page}`, pre: h.pre, match: h.match, post: h.post, target: String(h.page) })));
+            onHits([...r.hits].sort((a, b) => a.page - b.page).map((h) => ({ id: `p${h.page}`, label: `Page ${labelsRef.current?.short(h.page) ?? h.page}`, pre: h.pre, match: h.match, post: h.post, target: String(h.page) })));
             onProgress(1);
             return;
           }
@@ -1414,7 +1468,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
             text = content.items.map((it) => ("str" in it ? it.str + (it.hasEOL ? " " : "") : "")).join(" ").replace(/\s+/g, " ");
             pageText.current.set(n, text);
           }
-          const hits = findInText(text, q, `Page ${n}`, String(n), MAX_HITS - found);
+          const hits = findInText(text, q, `Page ${labelsRef.current?.short(n) ?? n}`, String(n), MAX_HITS - found);
           found += hits.length;
           if (hits.length) onHits(hits);
           onProgress(n / doc.numPages);

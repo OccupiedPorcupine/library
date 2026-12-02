@@ -23,7 +23,7 @@ export function serial() {
  * strip's visible part, the page being read is marked, and a tap jumps to a page. For comics read right
  * to left the strip runs right to left too.
  */
-export function ThumbStrip({ source, current, rtl, kind }: { source: ThumbSource; current: number; rtl?: boolean; kind: "pdf" | "cbz" }) {
+export function ThumbStrip({ source, current, rtl, kind, label }: { source: ThumbSource; current: number; rtl?: boolean; kind: "pdf" | "cbz"; label?: (n: number) => string }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   // Keep the page being read in view, without moving anything else.
   useEffect(() => {
@@ -32,13 +32,13 @@ export function ThumbStrip({ source, current, rtl, kind }: { source: ThumbSource
   return (
     <div className={`thumbs thumbs--${kind}`} ref={setRoot} dir={rtl ? "rtl" : "ltr"} role="group" aria-label="Pages">
       {Array.from({ length: source.count }, (_, i) => (
-        <Thumb key={i} n={i + 1} root={root} source={source} active={i + 1 === current} />
+        <Thumb key={i} n={i + 1} root={root} source={source} active={i + 1 === current} label={label?.(i + 1)} />
       ))}
     </div>
   );
 }
 
-function Thumb({ n, root, source, active }: { n: number; root: HTMLElement | null; source: ThumbSource; active: boolean }) {
+function Thumb({ n, root, source, active, label }: { n: number; root: HTMLElement | null; source: ThumbSource; active: boolean; label?: string }) {
   const ref = useRef<HTMLButtonElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const asked = useRef(false);
@@ -61,9 +61,9 @@ function Thumb({ n, root, source, active }: { n: number; root: HTMLElement | nul
     return () => io.disconnect();
   }, [root, source, n]);
   return (
-    <button ref={ref} type="button" className={`thumbs__page${active ? " is-current" : ""}`} aria-current={active ? "page" : undefined} aria-label={`Page ${n}`} onClick={() => source.go(n)}>
+    <button ref={ref} type="button" className={`thumbs__page${active ? " is-current" : ""}`} aria-current={active ? "page" : undefined} aria-label={`Page ${label ?? n}`} onClick={() => source.go(n)}>
       {src && <img src={src} alt="" draggable={false} />}
-      <span className="thumbs__n">{n}</span>
+      <span className="thumbs__n">{label ?? n}</span>
     </button>
   );
 }

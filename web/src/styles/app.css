@@ -3410,3 +3410,27 @@ button.toc__row:focus-visible .toc__go {
   background: rgba(255, 196, 0, 0.4);
   color: inherit;
 }
+
+/* Go to a page by its printed number (#76): the page label in the footer opens a small box. */
+.reader__pct--btn {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.reader__goto input {
+  width: 9ch;
+  padding: 2px 6px;
+  font: inherit;
+  text-align: center;
+  border-radius: 6px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  color: inherit;
+}
+.reader__goto input[aria-invalid="true"] {
+  border-color: #c0392b;
+}
