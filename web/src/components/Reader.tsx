@@ -19,6 +19,12 @@ export function tocTarget(format: string, t: TocEntry): string | null {
   return READABLE.has(format) && t.href ? t.href : null;
 }
 
+/** "Page 3 of 8", for formats that have real pages (PDF, comics). */
+interface Pages {
+  page: number;
+  pages: number;
+}
+
 interface Props {
   bookId: string;
   /** Href (reflowable formats) or page number (PDF) to open at; empty resumes where you left off. */
@@ -87,7 +93,10 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
-  const [where, setWhere] = useState<{ fraction: number; label?: string }>({ fraction: 0 });
+  const [where, setWhere] = useState<{ fraction: number; label?: string; page?: Pages }>({ fraction: 0 });
+  // The scrubber: where the thumb is while it is being dragged (a fraction), until it is let go.
+  const [scrub, setScrub] = useState<number | null>(null);
+  const seekRef = useRef<(fraction: number) => void>(() => {});
   const goRef = useRef<(target: string) => void>(() => {});
   const saveTimer = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -300,8 +309,8 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
 
   // Save progress a moment after the reader settles, not on every page turn.
   const report = useCallback(
-    (fraction: number, resumeAt: string, label?: string) => {
-      setWhere({ fraction, label });
+    (fraction: number, resumeAt: string, label?: string, page?: Pages) => {
+      setWhere({ fraction, label, page });
       setHere(resumeAt);
       store.set(bookId, resumeAt);
       clearTimeout(saveTimer.current);
@@ -336,7 +345,15 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   }, [onClose, tocOpen, marksOpen, menu, fitOpen, typeOpen]);
 
   const start = at ?? store.get(bookId);
-  const pct = Math.round(where.fraction * 100);
+  // "p. 3 / 8" for pages, "42%" otherwise; while dragging, where it would land.
+  const shown = scrub ?? where.fraction;
+  const total = where.page?.pages;
+  const scrubLabel = total ? `p. ${scrub === null ? where.page!.page : Math.min(total, Math.max(1, Math.round(shown * (total - 1)) + 1))} / ${total}` : `${Math.round(shown * 100)}%`;
+  const commitScrub = () => {
+    if (scrub === null) return;
+    seekRef.current(scrub);
+    setScrub(null);
+  };
 
   return (
     <div className="reader" ref={rootRef} data-reader-theme={theme} role="dialog" aria-modal="true" aria-label={book ? `Reading ${book.title}` : "Reader"}>
@@ -429,10 +446,10 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
-          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book?.format === "cbz" && theme !== "light" && <div className="reader__dim" aria-hidden />}
         {bookmarkHere && <span className="reader__ribbon" aria-hidden />}
@@ -457,8 +474,23 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       </div>
 
       <footer className="reader__foot">
-        <span className="meter meter--wide" style={{ "--p": where.fraction } as CSSProperties} />
-        <span>{pct}%</span>
+        <input
+          type="range"
+          className="reader__scrub"
+          min={0}
+          max={1000}
+          step={1}
+          value={Math.round((scrub ?? where.fraction) * 1000)}
+          style={{ "--p": scrub ?? where.fraction } as CSSProperties}
+          disabled={!book || !READABLE.has(book.format)}
+          aria-label="Reading progress"
+          aria-valuetext={scrubLabel}
+          onChange={(e) => setScrub(Number(e.target.value) / 1000)}
+          onPointerUp={commitScrub}
+          onKeyUp={commitScrub}
+          onBlur={commitScrub}
+        />
+        <span className="reader__pct">{scrubLabel}</span>
       </footer>
 
       {menu && (
@@ -515,7 +547,9 @@ interface EngineProps {
   book: BookDetail;
   start: string | null;
   goRef: React.MutableRefObject<(target: string) => void>;
-  onReport: (fraction: number, resumeAt: string, label?: string) => void;
+  onReport: (fraction: number, resumeAt: string, label?: string, page?: Pages) => void;
+  /** The engine fills this in: jump to a fraction (0 to 1) of the book, for the scrubber (#4). */
+  seekRef: React.MutableRefObject<(fraction: number) => void>;
   onError: (msg: string) => void;
   /** Text size (reflowable) or page zoom (PDF), 1 = default. */
   zoom: number;
@@ -613,7 +647,7 @@ function bookCss(theme: ResolvedTheme, size = 1, t: Typography = DEFAULT_TYPOGRA
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, zoomKey, typo, theme, marks, markList, clearSel }: EngineProps) {
+function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, seekRef, zoomKey, typo, theme, marks, markList, clearSel }: EngineProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
   const marksLayer = useRef<ReturnType<typeof attachFoliateMarks> | null>(null);
@@ -759,8 +793,8 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       marksLayer.current = attachFoliateMarks(view, () => marks.current, isDark);
       clearSel.current = () => marksLayer.current?.clearSelection();
       view.addEventListener("relocate", (e) => {
-        const loc = (e as CustomEvent<{ fraction: number; cfi: string; tocItem?: { label: string }; section?: { current: number } }>).detail;
-        onReport(loc.fraction ?? 0, loc.cfi, loc.tocItem?.label?.trim());
+        const loc = (e as CustomEvent<{ fraction: number; cfi: string; tocItem?: { label: string }; section?: { current: number; total: number } }>).detail;
+        onReport(loc.fraction ?? 0, loc.cfi, loc.tocItem?.label?.trim(), book.format === "cbz" && loc.section ? { page: loc.section.current + 1, pages: loc.section.total } : undefined);
         // Pages within a chapter slide in the renderer itself; a new chapter is a fresh page,
         // so slide that in from the side the reader turned towards.
         const section = loc.section?.current ?? null;
@@ -807,6 +841,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       // Fixed-layout (pre-paginated) books get a renderer without setStyles.
       view.renderer.setStyles?.(bookCss(themeRef.current, zoomRef.current, typeRef.current));
       goRef.current = (target) => void view.goTo(target);
+      seekRef.current = (f) => void view.goToFraction(f);
       // A saved spot can stop fitting (e.g. a book repacked from comic to EPUB): start over then.
       if (start) await view.init({ lastLocation: start }).catch(() => view.init({ showTextStart: true }));
       else await view.init({ showTextStart: true });
@@ -853,7 +888,7 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, theme, marks, markList, clearSel }: EngineProps) {
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, seekRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [pageW, setPageW] = useState(612);
@@ -944,7 +979,11 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
 
   useEffect(() => {
     goRef.current = (t) => ((anchor.current = Number(t)), goToPage(Number(t)));
-  }, [goRef, goToPage]);
+    seekRef.current = (f) => {
+      const pages = doc?.numPages ?? 1;
+      goRef.current(String(Math.min(pages, Math.max(1, Math.round(f * (pages - 1)) + 1))));
+    };
+  }, [goRef, seekRef, goToPage, doc]);
 
   // Open on the saved page. Later size changes keep their place through the spot tracking above.
   useLayoutEffect(() => {
@@ -1039,7 +1078,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
         anchor.current = page;
         snapshot();
         const label = [...book.toc].reverse().find((t) => t.page != null && t.page <= page)?.title;
-        onReport(doc.numPages > 1 ? (page - 1) / (doc.numPages - 1) : 1, String(page), label ? `${label} · p. ${page}` : `Page ${page} of ${doc.numPages}`);
+        onReport(doc.numPages > 1 ? (page - 1) / (doc.numPages - 1) : 1, String(page), label ? `${label} · p. ${page}` : `Page ${page} of ${doc.numPages}`, { page, pages: doc.numPages });
       });
     };
     root.addEventListener("scroll", onScroll, { passive: true });
