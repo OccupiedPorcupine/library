@@ -3341,3 +3341,12 @@ button.toc__row:focus-visible .toc__go {
 .pdf-page.is-stale .textLayer {
   visibility: hidden;
 }
+
+/* Paged PDFs (#68): one page in the flow, its neighbours stacked beside it and pre-drawn. */
+.pdf-pages[data-paged] {
+  display: block;
+  position: relative;
+  width: max-content;
+  margin: 0 auto;
+  overflow: clip;
+}
