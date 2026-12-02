@@ -11,7 +11,8 @@ import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
 import { drawPdfMarks, textLayer, watchPdfSelection } from "../lib/pdfMarks";
 import { ReaderSearch } from "./ReaderSearch";
-import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu } from "./Marks";
+import { serial, ThumbStrip, type ThumbSource } from "./ThumbStrip";
+import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu, ThumbsIcon } from "./Marks";
 
 /** Formats the in-app reader can open. Anything else opens as a raw file. */
 export const READABLE = new Set(["epub", "mobi", "azw3", "fb2", "cbz", "pdf", "txt", "md"]);
@@ -209,7 +210,37 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const [sstate, setSstate] = useState<"idle" | "searching" | "done">("idle");
   const [sprog, setSprog] = useState(0);
   const searchRef = useRef<BookSearcher | null>(null);
+  // Page thumbnails strip, for PDFs and comics (#6).
+  const thumbRef = useRef<ThumbSource | null>(null);
+  const [stripOpen, setStripOpen] = useState(() => {
+    try {
+      return localStorage.getItem("reader:strip") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleStrip = () => {
+    const next = !stripOpen;
+    setStripOpen(next);
+    try {
+      localStorage.setItem("reader:strip", next ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  };
   const searchRun = useRef(0);
+  // Right-to-left reading for comics, per book (#6).
+  const [rtl, setRtl] = useState(false);
+  const toggleRtl = () => {
+    const next = !rtl;
+    setRtl(next);
+    setFitOpen(false);
+    try {
+      localStorage.setItem(`reader:rtl:${bookId}`, next ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  };
   const [themePref, setThemePref] = useState(loadThemePref);
   const [appDark, setAppDark] = useState(appIsDark);
   useEffect(() => {
@@ -370,6 +401,11 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       .book(bookId)
       .then((b) => {
         setZoomState(savedZoom(b));
+        try {
+          setRtl(b.format === "cbz" && localStorage.getItem(`reader:rtl:${bookId}`) === "1");
+        } catch {
+          /* private mode */
+        }
         // Another device saved a newer spot than this one's: ask before moving (and keep this open from
         // overwriting it meanwhile). A link that names its own target, or a device that has no spot yet
         // (it just opens at the server's), needs no question.
@@ -575,6 +611,12 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
               {FIT_LABEL[m]}
             </button>
           ))}
+          {book.format === "cbz" && (
+            <button type="button" role="menuitemcheckbox" aria-checked={rtl} className="reader__fit-toggle" onClick={toggleRtl}>
+              Right-to-left (manga)
+              <span aria-hidden>{rtl ? "On" : "Off"}</span>
+            </button>
+          )}
           <ThemeRow value={themePref} onChange={pickTheme} />
         </div>
       )}
@@ -585,10 +627,10 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
-          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <FoliateViewer key={`${book.id}:${rtl ? "rtl" : "ltr"}`} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book?.format === "cbz" && theme !== "light" && <div className="reader__dim" aria-hidden />}
         {bookmarkHere && <span className="reader__ribbon" aria-hidden />}
@@ -613,6 +655,14 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       </div>
 
       <footer className="reader__foot">
+        {book && pageZoom(book.format) && where.page && stripOpen && thumbRef.current && (
+          <ThumbStrip source={thumbRef.current} current={where.page.page} rtl={rtl} kind={book.format === "pdf" ? "pdf" : "cbz"} />
+        )}
+        {book && pageZoom(book.format) && where.page && (
+          <button type="button" className="icon-btn reader__strip-btn" onClick={toggleStrip} aria-pressed={stripOpen} aria-label="Page thumbnails" title="Page thumbnails">
+            <ThumbsIcon />
+          </button>
+        )}
         <input
           type="range"
           className="reader__scrub"
@@ -717,6 +767,8 @@ interface EngineProps {
   start: string | null;
   goRef: React.MutableRefObject<(target: string) => void>;
   onReport: (fraction: number, resumeAt: string, label?: string, page?: Pages) => void;
+  /** The engine fills this in: page thumbnails, for PDFs and comics (#6). */
+  thumbRef: React.MutableRefObject<ThumbSource | null>;
   /** The engine fills this in: how to search this book (#12). */
   searchRef: React.MutableRefObject<BookSearcher | null>;
   /** The engine fills this in: jump to a fraction (0 to 1) of the book, for the scrubber (#4). */
@@ -734,6 +786,8 @@ interface EngineProps {
   originRef: React.MutableRefObject<Point | null>;
   /** Reading settings for reflowable books. */
   typo: Typography;
+  /** Comics: read right to left (#6). Changing it re-opens the book at the same page. */
+  rtl?: boolean;
   /** The theme in force (Auto already resolved against the app's). */
   theme: ResolvedTheme;
   /** Cmd/Ctrl + = - 0, for keys pressed inside the book's own frames. */
@@ -821,13 +875,14 @@ function bookCss(theme: ResolvedTheme, size = 1, t: Typography = DEFAULT_TYPOGRA
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, seekRef, searchRef, zoomKey, typo, theme, marks, markList, clearSel }: EngineProps) {
+function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, seekRef, searchRef, thumbRef, zoomKey, typo, theme, rtl, marks, markList, clearSel }: EngineProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
   const marksLayer = useRef<ReturnType<typeof attachFoliateMarks> | null>(null);
   useEffect(() => marksLayer.current?.sync(), [markList]);
   // Which way the last page turn went ("left"/"right" on screen) and when, so a turn that
   // crosses into another chapter can slide in from the same side.
+  const cbzIndex = useRef(0);
   const turnRef = useRef<{ side: -1 | 1; at: number } | null>(null);
   const sectionRef = useRef<number | null>(null);
   const zoomRef = useRef(zoom);
@@ -949,7 +1004,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
     };
     host.addEventListener("wheel", swipe, { passive: false });
     (async () => {
-      await import("foliate-js/view.js");
+      const foliate = await import("foliate-js/view.js");
       const res = await fetch(api.fileUrl(book.id));
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
       // TXT and Markdown are turned into a book foliate can open (#5); the rest it reads itself.
@@ -968,6 +1023,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       clearSel.current = () => marksLayer.current?.clearSelection();
       view.addEventListener("relocate", (e) => {
         const loc = (e as CustomEvent<{ fraction: number; cfi: string; tocItem?: { label: string }; section?: { current: number; total: number } }>).detail;
+        cbzIndex.current = loc.section?.current ?? 0;
         onReport(loc.fraction ?? 0, loc.cfi, loc.tocItem?.label?.trim(), book.format === "cbz" && loc.section ? { page: loc.section.current + 1, pages: loc.section.total } : undefined);
         // Pages within a chapter slide in the renderer itself; a new chapter is a fresh page,
         // so slide that in from the side the reader turned towards.
@@ -1005,7 +1061,12 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
         watchPinch(doc, { onChange: (s, at) => h.onChange(s, onScreen(at)), onEnd: (s, at) => h.onEnd(s, onScreen(at)) });
         pageDocs.current = [...pageDocs.current.filter((d) => d.defaultView?.frameElement?.isConnected), doc];
       });
-      await view.open(file);
+      // Manga reads right to left: the book says so before it opens, which orders spreads and turns pages (#6).
+      if (rtl && book.format === "cbz") {
+        const comic = (await foliate.makeBook(file as File)) as { dir?: string };
+        comic.dir = "rtl";
+        await view.open(comic);
+      } else await view.open(file);
       // Slide between pages, following a finger on touch screens (foliate's "animated" mode).
       if (!reducedMotion()) view.renderer.setAttribute("animated", "");
       view.renderer.setAttribute("max-inline-size", `${MARGINS[typeRef.current.margin].maxInline}px`);
@@ -1033,6 +1094,31 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
         go: (hit) => void view.goTo(hit.target),
         clear: () => view.clearSearch(),
       };
+      // Comic page thumbnails (#6): the page's image is shrunk without decoding it at full size,
+      // and the page is let go again unless it is one the reader is on or next to.
+      const sections = view.book.sections;
+      if (book.format === "cbz" && sections) {
+        const queue = serial();
+        thumbRef.current = {
+          count: sections.length,
+          go: (n) => void view.goTo(n - 1),
+          render: (n) =>
+            queue(async () => {
+              const section = sections[n - 1]!;
+              const html = await (await fetch(await section.load())).text();
+              const img = /src="([^"]+)"/.exec(html)?.[1];
+              if (!img) return null;
+              const bitmap = await createImageBitmap(await (await fetch(img)).blob(), { resizeWidth: 120, resizeQuality: "medium" });
+              const canvas = document.createElement("canvas");
+              canvas.width = bitmap.width;
+              canvas.height = bitmap.height;
+              canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+              bitmap.close();
+              if (Math.abs(n - 1 - cbzIndex.current) > 2) section.unload?.();
+              return canvas.toDataURL("image/jpeg", 0.7);
+            }),
+        };
+      }
       // A saved spot can stop fitting (e.g. a book repacked from comic to EPUB): start over then.
       if (start) await view.init({ lastLocation: start }).catch(() => view.init({ showTextStart: true }));
       else await view.init({ showTextStart: true });
@@ -1079,7 +1165,7 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, seekRef, searchRef, theme, marks, markList, clearSel }: EngineProps) {
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [pageW, setPageW] = useState(612);
@@ -1175,6 +1261,31 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
       goRef.current(String(Math.min(pages, Math.max(1, Math.round(f * (pages - 1)) + 1))));
     };
   }, [goRef, seekRef, goToPage, doc]);
+
+  // Page thumbnails (#6): small renders, one at a time, only of pages the strip asks for.
+  useEffect(() => {
+    if (!doc) return;
+    const queue = serial();
+    thumbRef.current = {
+      count: doc.numPages,
+      go: (n) => goRef.current(String(n)),
+      render: (n) =>
+        queue(async () => {
+          const page = await doc.getPage(n);
+          const scale = 120 / page.getViewport({ scale: 1 }).width;
+          const vp = page.getViewport({ scale });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(vp.width);
+          canvas.height = Math.ceil(vp.height);
+          await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport: vp }).promise;
+          page.cleanup();
+          return canvas.toDataURL("image/jpeg", 0.7);
+        }),
+    };
+    return () => {
+      thumbRef.current = null;
+    };
+  }, [doc, goRef, thumbRef]);
 
   // Search the text of every page (#12), page by page so the first matches show quickly.
   const pageText = useRef(new Map<number, string>());
