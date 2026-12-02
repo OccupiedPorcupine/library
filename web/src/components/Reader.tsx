@@ -1149,8 +1149,10 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
         thumbRef.current = {
           count: sections.length,
           go: (n) => void view.goTo(n - 1),
-          render: (n) =>
-            queue(async () => {
+          render: (n) => {
+            // Served on demand (#71): the server sends a small WebP of the page (#72) instead of the full image.
+            if (remote) return Promise.resolve(`/api/books/${book.id}/entry/${(sections[n - 1] as unknown as { id: string }).id.split("/").map(encodeURIComponent).join("/")}?w=160`);
+            return queue(async () => {
               const section = sections[n - 1]!;
               const html = await (await fetch(await section.load())).text();
               const img = /src="([^"]+)"/.exec(html)?.[1];
@@ -1163,7 +1165,8 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
               bitmap.close();
               if (Math.abs(n - 1 - cbzIndex.current) > 2) section.unload?.();
               return canvas.toDataURL("image/jpeg", 0.7);
-            }),
+            });
+          },
         };
       }
       // A saved spot can stop fitting (e.g. a book repacked from comic to EPUB): start over then.
@@ -1210,6 +1213,13 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
+
+// Page previews come from the server (#72). If the first few all fail (the server has no pdftoppm),
+// stop asking for them for the rest of the session.
+let previewErrors = 0;
+const previewsOff = () => previewErrors >= 3;
+const previewFailed = () => void previewErrors++;
+const previewWorked = () => void (previewErrors = 0);
 
 function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth, paged = false, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1352,10 +1362,19 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   useEffect(() => {
     if (!doc) return;
     const queue = serial();
+    // The server's 160 px pictures (#72): no pdf.js work and no range requests for the strip. Without
+    // them (pdftoppm missing on the server) the pages are drawn small by pdf.js as before.
+    const small = (n: number) => `/api/books/${book.id}/pages/${n}.webp?w=160`;
+    const served = fetch(small(1)).then((r) => r.ok, () => false);
     thumbRef.current = {
       count: doc.numPages,
       go: (n) => goRef.current(String(n)),
-      render: (n) =>
+      render: async (n) => {
+        if (await served) return small(n);
+        return drawn(n);
+      },
+    };
+    const drawn = (n: number) =>
         queue(async () => {
           const page = await doc.getPage(n);
           const scale = 120 / page.getViewport({ scale: 1 }).width;
@@ -1366,11 +1385,11 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport: vp }).promise;
           page.cleanup();
           return canvas.toDataURL("image/jpeg", 0.7);
-        }),
-    };
+        });
     return () => {
       thumbRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, goRef, thumbRef]);
 
   // Search the text of every page (#12), page by page so the first matches show quickly.
@@ -1447,6 +1466,21 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     const slots = root.querySelectorAll<HTMLElement>("[data-page]");
     slots.forEach((el) => el.classList.add("is-stale"));
 
+    // The server's picture of the page (#72) sits in the slot until pdf.js has drawn the page: same
+    // size as the slot, and replaced by the canvas in the same step, so nothing moves.
+    const showPreview = (slot: HTMLElement) => {
+      if (slot.firstChild || previewsOff()) return;
+      const img = new Image();
+      img.className = "pdf-page__preview";
+      img.alt = "";
+      img.draggable = false;
+      img.decoding = "async";
+      img.onerror = () => (img.remove(), previewFailed());
+      img.onload = previewWorked;
+      img.src = `/api/books/${book.id}/pages/${slot.dataset.page}.webp?w=1200`;
+      slot.append(img);
+    };
+
     const draw = (slot: HTMLElement) => {
       const n = Number(slot.dataset.page);
       let task: { cancel(): void } | null = null;
@@ -1511,7 +1545,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           const slot = e.target as HTMLElement;
           const n = Number(slot.dataset.page);
           if (e.isIntersecting) {
-            if (!map.has(n)) want.add(slot);
+            if (!map.has(n)) (want.add(slot), showPreview(slot));
           } else {
             want.delete(slot);
             if (map.has(n)) {
@@ -1532,7 +1566,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       slots.forEach((slot) => {
         const n = Number(slot.dataset.page);
         if (Math.abs(n - c) <= 1) {
-          if (!map.has(n)) want.add(slot);
+          if (!map.has(n)) (want.add(slot), showPreview(slot));
         } else {
           want.delete(slot);
           if (map.has(n)) {
@@ -1749,6 +1783,12 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           data-paged={paged ? "" : undefined}
           style={preview !== null ? { transform: `scale(${preview / zoom})`, transformOrigin: previewOrigin() } : undefined}
         >
+          {!doc && !previewsOff() && (
+            // Before pdf.js has its data: the picture of the page being opened, so there is never a blank screen.
+            <div className="pdf-page pdf-page--early" style={{ width }}>
+              <img className="pdf-page__preview" src={`/api/books/${book.id}/pages/${anchor.current}.webp?w=1200`} alt="" draggable={false} onError={previewFailed} onLoad={previewWorked} />
+            </div>
+          )}
           {doc &&
             Array.from({ length: doc.numPages }, (_, i) => {
               const n = i + 1;
