@@ -21,6 +21,8 @@ export interface TextBook {
   destroy: () => void;
 }
 
+import { safeUrl } from "./safeUrl";
+
 const SECTION_CHARS = 60_000;
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -55,7 +57,7 @@ function chunk<T>(items: T[], size: (t: T) => number, startsNew?: (t: T) => bool
 const page = (title: string, body: string) =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head><body>${body}</body></html>`;
 
-/** Markdown to HTML with raw HTML and script-capable links neutralised: a file you open is not trusted. */
+/** Markdown to HTML with raw HTML and any link outside the allowlist neutralised: a file you open is not trusted. */
 async function markdownToHtml(src: string): Promise<string> {
   const { Marked } = await import("marked");
   const md = new Marked({
@@ -65,7 +67,9 @@ async function markdownToHtml(src: string): Promise<string> {
         tok.type = "text";
         tok.text = escapeHtml(tok.raw ?? tok.text ?? "");
       }
-      if ((tok.type === "link" || tok.type === "image") && /^\s*(javascript|vbscript|data):/i.test(tok.href ?? "")) tok.href = "#";
+      // Allowlist, not blocklist (see safeUrl): links keep http(s), mailto, relative and #fragments.
+      if (tok.type === "link") tok.href = safeUrl(tok.href);
+      if (tok.type === "image") tok.href = safeUrl(tok.href, ["http", "https"]);
     },
   });
   return md.parse(src, { async: false }) as string;
