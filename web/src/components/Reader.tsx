@@ -577,7 +577,8 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
     let live = true;
     ready.current = false;
     void getSnapshot(bookId).then((rec) => {
-      if (!live || !rec || at || store.get(bookId) !== rec.locator || rec.key !== keyNow.current(rec.format)) return;
+      // Too late to help if the page is already drawn: showing it now would only flash over it.
+      if (!live || !rec || ready.current || at || store.get(bookId) !== rec.locator || rec.key !== keyNow.current(rec.format)) return;
       const url = rec.blob ? URL.createObjectURL(rec.blob) : null;
       performance.mark("snapshot-shown");
       setSnap({ rec, url, fading: false });
