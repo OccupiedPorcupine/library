@@ -4,6 +4,7 @@ import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import fs from "node:fs";
 import type { Config } from "./config.js";
+import { registerAuth } from "./auth.js";
 import { registerAnnotationRoutes } from "./annotations.js";
 import { openDb } from "./db.js";
 import { CONTENT_TYPES } from "./formats/index.js";
@@ -14,7 +15,7 @@ export async function buildApp(
   config: Config,
   opts: { storage?: Storage; logger?: boolean; fetch?: typeof fetch; background?: boolean } = {},
 ) {
-  const app = Fastify({ logger: opts.logger ?? true });
+  const app = Fastify({ logger: opts.logger ?? true, trustProxy: config.trustProxy });
   const storage = opts.storage ?? createStorage(config.storage);
   await storage.check();
   const db = openDb(config.dbPath);
@@ -39,6 +40,8 @@ export async function buildApp(
   });
 
   await app.register(multipart, { limits: { fileSize: config.maxUploadBytes, files: 50 } });
+
+  registerAuth(app, db, config);
 
   app.get("/api/health", async () => ({ ok: true, storage: storage.name }));
 

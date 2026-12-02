@@ -2842,3 +2842,63 @@ button.toc__row:focus-visible .toc__go {
   color: var(--ink);
   border-radius: 2px;
 }
+
+/* ---------- Login and first-run setup (#11) ---------- */
+
+.auth {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.auth__card {
+  width: min(380px, 100%);
+  display: grid;
+  gap: 16px;
+  padding: 28px 24px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--hairline);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-3), var(--highlight-top);
+}
+.auth__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.auth__hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.auth__error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--danger);
+}
+.auth__submit {
+  justify-content: center;
+  height: 42px;
+}
+.auth__submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.auth .field__input {
+  font-size: 16px; /* no zoom on iOS focus */
+}
+
+.settings__session {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.settings__session .btn {
+  justify-content: center;
+  width: 100%;
+}

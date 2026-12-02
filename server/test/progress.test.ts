@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildApp } from "../src/app.js";
-import { epub, testConfig } from "./helpers.js";
+import { epub, signIn, testConfig } from "./helpers.js";
 
 async function withBook() {
   const { app, library } = await buildApp(testConfig(), { logger: false, background: false });
+  await signIn(app);
   const { book } = await library.addBook("Place.epub", await epub("Place", "Someone"));
   return { app, id: book.id };
 }

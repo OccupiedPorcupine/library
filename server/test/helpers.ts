@@ -2,8 +2,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { FastifyInstance } from "fastify";
 import JSZip from "jszip";
-import type { Config } from "../src/config.js";
+import { parseTrustProxy, type Config } from "../src/config.js";
 
 export function testConfig(): Config {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "library-test-"));
@@ -17,9 +18,26 @@ export function testConfig(): Config {
     googleBooksApiKey: undefined,
     openai: { apiKey: undefined, model: "test-model", baseUrl: "https://ai.test/v1" },
     aiAutoShelve: true,
+    trustProxy: parseTrustProxy("1"),
+    auth: { maxLoginFailures: 5, loginWindowMs: 15 * 60_000, sessionDays: 180 },
     maxUploadBytes: 50 * 1024 * 1024,
     storage: { driver: "local", localPath: path.join(dir, "books"), s3: {} as Config["storage"]["s3"] },
   };
+}
+
+export const TEST_USER = { username: "owner", password: "correct horse battery" };
+
+/** Creates the owner account and makes every later app.inject() call carry its session cookie. */
+export async function signIn(app: FastifyInstance): Promise<string> {
+  const res = await app.inject({ method: "POST", url: "/api/auth/setup", payload: TEST_USER });
+  if (res.statusCode !== 201) throw new Error(`setup failed: ${res.statusCode} ${res.body}`);
+  const cookie = String(res.headers["set-cookie"]).split(";")[0]!;
+  const inject = app.inject.bind(app) as (opts: unknown) => unknown;
+  (app as unknown as { inject: unknown }).inject = (opts: { headers?: Record<string, string> } | string) => {
+    const o = typeof opts === "string" ? { url: opts } : opts;
+    return inject({ ...o, headers: { cookie, ...o.headers } });
+  };
+  return cookie;
 }
 
 export async function epub(title: string, author: string, extra = ""): Promise<Buffer> {

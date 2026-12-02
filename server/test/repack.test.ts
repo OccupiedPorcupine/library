@@ -4,7 +4,7 @@ import JSZip from "jszip";
 import { repackEpubZip } from "../src/formats/repack.js";
 import { detectFormat } from "../src/formats/index.js";
 import { buildApp } from "../src/app.js";
-import { epub, testConfig } from "./helpers.js";
+import { epub, signIn, testConfig } from "./helpers.js";
 
 /** An Apple Books export: the EPUB is a folder, zipped with Finder's "Compress". */
 async function appleBooksZip(title: string): Promise<Buffer> {
@@ -33,6 +33,7 @@ test("a zipped EPUB folder is repacked into a valid EPUB", async () => {
 
 test("uploads and stored books that are zipped EPUB folders become EPUBs", async () => {
   const { app, library, db } = await buildApp(testConfig(), { logger: false, background: false });
+  await signIn(app);
   try {
     const { book } = await library.addBook("Upload Book.epub.zip", await appleBooksZip("Upload Book"));
     assert.equal(book.format, "epub");

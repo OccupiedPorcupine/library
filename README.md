@@ -28,7 +28,9 @@ A personal library web app: a home for my books with themed shelves, custom anim
 - Storage on a folder (local disk or NAS mount) or any S3-compatible server.
 - Import books already in the storage folder: `POST /api/library/scan`.
 
-The in-app reader, login, sync and offline mode are next. See the [v1 milestone](https://github.com/OccupiedPorcupine/library/milestone/1).
+**Login:** the first visit shows a setup screen to create the single owner account (password hashed with argon2). After that every `/api` route, book files and covers need a session cookie (HttpOnly, SameSite=Lax, 180 days, sliding; Secure over HTTPS). Settings has Log out and Log out everywhere. Failed logins are limited to 5 per 15 minutes per IP (`LOGIN_MAX_FAILURES`, `LOGIN_WINDOW_MINUTES`). Behind a proxy keep `TRUST_PROXY=1` (one proxy hop) so the client IP and HTTPS are detected; use `0` if the app is reachable directly.
+
+Sync and offline mode are next. See the [v1 milestone](https://github.com/OccupiedPorcupine/library/milestone/1).
 
 ## Run it locally
 

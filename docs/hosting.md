@@ -22,7 +22,7 @@ Nothing on the home network is opened to the internet. Both paths are outbound c
 | **Docker Compose** | Builds the app into an image and runs it, restarting it if it crashes. Config is `docker-compose.yml`. |
 | **Tailscale** | A private network between your own devices. `tailscale serve` gives the app an HTTPS address only your devices can reach. |
 | **Cloudflare Tunnel** | `cloudflared` runs in the container and dials out to Cloudflare, so the public domain reaches the app without port forwarding. |
-| **Cloudflare Access** | A login page Cloudflare shows before anyone reaches the app. Needed because the app has no login of its own yet. |
+| **Cloudflare Access** | A login page Cloudflare shows before anyone reaches the app. A second gate in front of the app's own login: it keeps the login page itself off the open internet. |
 | **DNS** | `library.example.com` points at the tunnel. Cloudflare creates this record when you add the tunnel's public hostname. |
 
 ## 1. Create the container (Proxmox)
@@ -146,7 +146,7 @@ Cloudflare dashboard → **Zero Trust → Access → Applications → Add an app
 2. Run it inside the container (`pct enter <ID>`, drop the `sudo`). The connector turns **Connected**.
 3. **Public hostname**: subdomain `library`, domain `example.com` (your domain), type `HTTP`, URL `localhost:8080`. Save. Cloudflare creates the DNS record.
 
-Check from any browser: `https://library.example.com` should show the Cloudflare login first, then the app.
+Check from any browser: `https://library.example.com` should show the Cloudflare login first, then the app's own login (or the one-time setup screen on first run).
 
 ## Reusing this for a new project
 

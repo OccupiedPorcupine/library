@@ -1,12 +1,18 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { AuthGate } from "./components/AuthGate";
+import { installAuthRedirect } from "./lib/auth";
 import "./styles/tokens.css";
 import "./styles/app.css";
 
+installAuthRedirect();
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <AuthGate>
+      <App />
+    </AuthGate>
   </StrictMode>,
 );
 

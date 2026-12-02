@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildApp } from "../src/app.js";
-import { epub, testConfig } from "./helpers.js";
+import { epub, signIn, testConfig } from "./helpers.js";
 
 /** A fake OpenAI endpoint: answers by schema name and records what it was sent. */
 function fakeOpenAi(answers: { meta?: object; sort?: (body: { shelves: { id: string }[]; books: { id: string }[] }) => object }) {
@@ -42,6 +42,7 @@ const aiConfig = () => {
 test("AI pass cleans a junk title and author, keeps edits, and rejects an ISBN not in the text", async () => {
   const { f, requests } = fakeOpenAi({ meta: meta() });
   const { app, library } = await buildApp(aiConfig(), { logger: false, fetch: f, background: false });
+  await signIn(app);
   try {
     const { book } = await library.addBook("jaynes_prob_theory_FINAL(2).epub", await epub("Microsoft Word - jaynes.doc", "admin"));
     library.updateMetadata(book.id, { publisher: "My own publisher" });
@@ -67,6 +68,7 @@ test("AI pass cleans a junk title and author, keeps edits, and rejects an ISBN n
 test("low-confidence AI answers change nothing", async () => {
   const { f } = fakeOpenAi({ meta: meta({ title: "Wild Guess", confidence: "low" }) });
   const { app, library } = await buildApp(aiConfig(), { logger: false, fetch: f, background: false });
+  await signIn(app);
   try {
     const { book } = await library.addBook("x.epub", await epub("Real Title", "Real Author"));
     await library.aiPass(book.id);
@@ -89,6 +91,7 @@ test("AI sorting places books on existing shelves and suggests new ones to accep
     }),
   });
   const { app, library } = await buildApp(aiConfig(), { logger: false, fetch: f, background: false });
+  await signIn(app);
   try {
     shelfId = library.createShelf("Fiction").id;
     const a = (await library.addBook("a.epub", await epub("Stoner", "John Williams"))).book;
@@ -125,6 +128,7 @@ test("AI sorting places books on existing shelves and suggests new ones to accep
 
 test("without a key the AI steps are off and sorting explains why", async () => {
   const { app, library } = await buildApp(testConfig(), { logger: false });
+  await signIn(app);
   try {
     const { book } = await library.addBook("x.epub", await epub("T", "A"));
     assert.equal(await library.aiPass(book.id), false);
@@ -151,6 +155,7 @@ test("chat answers from the catalog and only changes things once an action is co
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }));
   }) as typeof fetch;
   const { app, library } = await buildApp(aiConfig(), { logger: false, fetch: f, background: false });
+  await signIn(app);
   try {
     const { book: dune } = await library.addBook("dune.epub", await epub("Dune", "Frank Herbert"));
     const { book: emma } = await library.addBook("emma.epub", await epub("Emma", "Jane Austen"));
@@ -186,6 +191,7 @@ test("chat answers from the catalog and only changes things once an action is co
 
 test("chat explains how to turn it on without a key", async () => {
   const { app } = await buildApp(testConfig(), { logger: false, background: false });
+  await signIn(app);
   try {
     const res = await app.inject({ method: "POST", url: "/api/chat", payload: { messages: [{ role: "user", content: "hi" }] } });
     assert.equal(res.statusCode, 400);

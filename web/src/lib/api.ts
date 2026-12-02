@@ -1,3 +1,4 @@
+import { notifyUnauthorized } from "./auth";
 export interface Book {
   id: string;
   title: string;
@@ -117,6 +118,7 @@ export const api = {
       xhr.responseType = "json";
       xhr.upload.onprogress = (e) => e.lengthComputable && opts.onProgress?.(e.loaded, e.total);
       xhr.onload = () => {
+        if (xhr.status === 401) notifyUnauthorized("/api/books");
         const body = xhr.response as (Result & { error?: string }) | null;
         if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body);
         else if (xhr.status === 413) reject(new Error(body?.error ?? "too large to upload (over the size limit)"));

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { authApi } from "../lib/auth";
 import { getDimByProgress, setDimByProgress } from "../lib/settings";
 import { getTheme, setTheme, type ThemeChoice } from "../lib/theme";
 
@@ -27,6 +28,15 @@ export function SettingsMenu() {
       document.removeEventListener("keydown", esc);
     };
   }, [open]);
+
+  const signOut = async (everywhere: boolean) => {
+    if (everywhere && !confirm("Sign out of every device, including this one?")) return;
+    try {
+      await (everywhere ? authApi.logoutAll() : authApi.logout());
+    } finally {
+      location.reload();
+    }
+  };
 
   return (
     <div className="settings" ref={ref}>
@@ -73,6 +83,14 @@ export function SettingsMenu() {
             onChange={(e) => (setDimByProgress(e.target.checked), setDim(e.target.checked))}
           />
         </label>
+        <div className="settings__session">
+          <button type="button" className="btn" onClick={() => void signOut(false)}>
+            Log out
+          </button>
+          <button type="button" className="btn" onClick={() => void signOut(true)}>
+            Log out everywhere
+          </button>
+        </div>
       </div>
     </div>
   );
