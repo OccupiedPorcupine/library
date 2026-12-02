@@ -9,7 +9,7 @@ import { createCanvas } from "@napi-rs/canvas";
 import { buildApp } from "../src/app.js";
 import type { Config } from "../src/config.js";
 import { isSameBook } from "../src/metadata/online.js";
-import { epub, testConfig } from "./helpers.js";
+import { epub, signIn, testConfig } from "./helpers.js";
 
 const jpeg = async (w: number, h: number) => Buffer.from(await createCanvas(w, h).encode("jpeg", 80));
 
@@ -63,6 +63,7 @@ test("title matching rejects other books and wrong authors", () => {
 test("upload, online fill-in, manual edits stick, cover replaced", async () => {
   const { f, calls } = await fakeFetch();
   const { app, library } = await buildApp(testConfig(), { logger: false, fetch: f });
+  await signIn(app);
   try {
     const { book } = await library.addBook("piranesi.epub", await epub("Piranesi", "Susanna Clarke", "<dc:language>en</dc:language>"));
     let d = library.getDetail(book.id);
@@ -109,6 +110,7 @@ test("upload, online fill-in, manual edits stick, cover replaced", async () => {
 test("no match leaves the book alone and still marks it checked", async () => {
   const { f } = await fakeFetch();
   const { app, library } = await buildApp(testConfig(), { logger: false, fetch: f });
+  await signIn(app);
   try {
     const { book } = await library.addBook("x.epub", await epub("A Very Obscure Zine", "Me"));
     const d = await library.refreshMetadata(book.id);
@@ -122,6 +124,7 @@ test("no match leaves the book alone and still marks it checked", async () => {
 
 test("user cover upload", async () => {
   const { app, library } = await buildApp(testConfig(), { logger: false });
+  await signIn(app);
   try {
     const { book } = await library.addBook("x.epub", await epub("Cover Test", "Me"));
     const d = await library.setUserCover(book.id, await jpeg(300, 450));
@@ -136,6 +139,7 @@ test("user cover upload", async () => {
 
 test("watermarks and URLs in file metadata are ignored, and old junk is cleaned on startup", async () => {
   const { app, library, db } = await buildApp(testConfig(), { logger: false });
+  await signIn(app);
   try {
     const { book } = await library.addBook("Computer Networking.epub", await epub("Www.Yutou.Org", "Www.Yutou.Org"));
     let d = library.getDetail(book.id);
@@ -161,6 +165,7 @@ test("watermarks and URLs in file metadata are ignored, and old junk is cleaned 
 
 test("spines take their colour from the cover", async () => {
   const { app, library } = await buildApp(testConfig(), { logger: false });
+  await signIn(app);
   try {
     const { book } = await library.addBook("x.epub", await epub("Red Book", "Me"));
     const c = createCanvas(300, 450);
@@ -177,6 +182,7 @@ test("spines take their colour from the cover", async () => {
 
 test("moving books between shelves and reordering shelves", async () => {
   const { app, library } = await buildApp(testConfig(), { logger: false });
+  await signIn(app);
   try {
     const a = library.createShelf("A");
     const b = library.createShelf("B");
