@@ -36,10 +36,36 @@ function qpdf(args: string[]): Promise<{ code: number; out: string }> {
   });
 }
 
-/** Linearized files (Fast Web View) keep each page's objects spread through the file; see packPdfStep. */
-const isLinearized = (data: Buffer) => data.subarray(0, 1024).includes("/Linearized");
-/** True if the file already stores its page tree in object streams (the part that matters, see packPdfStep). */
-const isPacked = (data: Buffer) => !isLinearized(data) && (data.includes("/Type /ObjStm") || data.includes("/Type/ObjStm"));
+/** Files larger than this are not packed (PACK_MAX_MB, default 500): qpdf and the temp copies need disk and time. */
+export const packMaxBytes = () => Number(process.env.PACK_MAX_MB || 500) * 1024 * 1024;
+
+/**
+ * True if the file already stores its objects in object streams and is not linearized (Fast Web
+ * View files keep each page's objects spread through the file; see packPdfStep). Reads the file in
+ * pieces, so memory stays small.
+ */
+async function isPacked(file: string): Promise<boolean> {
+  const fh = await fsp.open(file, "r");
+  try {
+    const buf = Buffer.alloc(1024 * 1024 + 32);
+    let carry = 0;
+    let pos = 0;
+    let first = true;
+    for (;;) {
+      const { bytesRead } = await fh.read(buf, carry, buf.length - carry, pos);
+      if (!bytesRead) return false;
+      pos += bytesRead;
+      const view = buf.subarray(0, carry + bytesRead);
+      if (first && view.subarray(0, 1024).includes("/Linearized")) return false;
+      first = false;
+      if (view.includes("/Type /ObjStm") || view.includes("/Type/ObjStm")) return true;
+      carry = Math.min(32, view.length);
+      view.copy(buf, 0, view.length - carry);
+    }
+  } finally {
+    await fh.close();
+  }
+}
 
 /**
  * Step 1 of the per-book job (#69): pack the PDF's internal objects tightly (object streams, flate
@@ -65,14 +91,13 @@ export const packPdfStep: JobStep = {
       if (!warned) (warned = true), ctx.log("qpdf is not installed: skipping PDF packing");
       return { status: "unavailable" };
     }
-    const original = await ctx.read();
-    if (isPacked(original)) return { status: "skipped", note: "already packed" };
-
+    if (ctx.book.file_size > packMaxBytes()) return { status: "skipped", note: "larger than PACK_MAX_MB" };
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "library-qpdf-"));
     try {
       const inFile = path.join(dir, "in.pdf");
       const outFile = path.join(dir, "out.pdf");
-      await fsp.writeFile(inFile, original);
+      await ctx.readToFile(inFile);
+      if (await isPacked(inFile)) return { status: "skipped", note: "already packed" };
 
       // Exit 0 = encrypted, 2 = not encrypted. Anything else (damaged file) is left alone too.
       const enc = await qpdf(["--is-encrypted", inFile]);
@@ -88,9 +113,9 @@ export const packPdfStep: JobStep = {
       const pagesAfter = await qpdf(["--show-npages", outFile]);
       if (pagesAfter.out !== pagesBefore.out) return { status: "skipped", note: "page count changed" };
 
-      const data = await fsp.readFile(outFile);
-      await ctx.replaceFile(data);
-      return { status: "done", note: `${original.length} -> ${data.length} bytes` };
+      const after = (await fsp.stat(outFile)).size;
+      await ctx.replaceFromFile(outFile);
+      return { status: "done", note: `${ctx.book.file_size} -> ${after} bytes` };
     } finally {
       await fsp.rm(dir, { recursive: true, force: true });
     }

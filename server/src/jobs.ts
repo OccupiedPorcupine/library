@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import { pipeline } from "node:stream/promises";
 import type { BookRow, Db } from "./db.js";
 import { CONTENT_TYPES } from "./formats/index.js";
 import type { Storage } from "./storage/index.js";
@@ -49,6 +52,10 @@ export interface JobContext {
    * duplicate detection still works), updates the size and bumps `file_version` (the ETag changes).
    */
   replaceFile: (data: Buffer) => Promise<void>;
+  /** Streams the book's current file to a local path without holding it in memory. */
+  readToFile: (filePath: string) => Promise<void>;
+  /** Like replaceFile, from a local file; streams when the storage driver supports it. */
+  replaceFromFile: (filePath: string) => Promise<void>;
 }
 
 export interface JobStep {
@@ -71,6 +78,9 @@ async function readAll(stream: AsyncIterable<Buffer | string>): Promise<Buffer> 
   for await (const c of stream) chunks.push(typeof c === "string" ? Buffer.from(c) : c);
   return Buffer.concat(chunks);
 }
+
+/** Without putFile, a file is buffered only up to this size. */
+const BUFFER_FALLBACK_BYTES = 64 * 1024 * 1024;
 
 export class BookJobs {
   private queue: string[] = [];
@@ -165,6 +175,12 @@ export class BookJobs {
     }
   }
 
+  private async swap(book: BookRow, size: number, write: () => Promise<void>): Promise<void> {
+    if (!this.db.prepare("SELECT 1 FROM books WHERE id = ?").get(book.id)) throw new Error("book was deleted");
+    await write();
+    this.db.prepare("UPDATE books SET file_size = ?, file_version = file_version + 1 WHERE id = ?").run(size, book.id);
+  }
+
   private context(book: BookRow): JobContext {
     return {
       book,
@@ -172,11 +188,17 @@ export class BookJobs {
       storage: this.storage,
       log: (msg, err) => this.opts.log?.(msg, err),
       read: async () => readAll((await this.storage.get(book.file_key)).stream),
-      replaceFile: async (data) => {
-        const still = this.db.prepare("SELECT 1 FROM books WHERE id = ?").get(book.id);
-        if (!still) throw new Error("book was deleted");
-        await this.storage.put(book.file_key, data, CONTENT_TYPES[book.format]);
-        this.db.prepare("UPDATE books SET file_size = ?, file_version = file_version + 1 WHERE id = ?").run(data.length, book.id);
+      replaceFile: (data) => this.swap(book, data.length, () => this.storage.put(book.file_key, data, CONTENT_TYPES[book.format])),
+      readToFile: async (filePath) => {
+        await pipeline((await this.storage.get(book.file_key)).stream, fs.createWriteStream(filePath));
+      },
+      replaceFromFile: async (filePath) => {
+        const { size } = await fsp.stat(filePath);
+        await this.swap(book, size, async () => {
+          if (this.storage.putFile) return this.storage.putFile(book.file_key, filePath, CONTENT_TYPES[book.format]);
+          if (size > BUFFER_FALLBACK_BYTES) throw new Error("storage cannot stream uploads and the file is too large to buffer");
+          await this.storage.put(book.file_key, await fsp.readFile(filePath), CONTENT_TYPES[book.format]);
+        });
       },
     };
   }
