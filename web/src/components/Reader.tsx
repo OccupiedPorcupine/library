@@ -200,6 +200,11 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const lim = zoomLimits(format);
   const [zoom, setZoomState] = useState(1);
   const [preview, setPreview] = useState<number | null>(null);
+  // Buttons and keys on a PDF preview each step and commit once they pause, so a run of clicks
+  // re-draws the pages once instead of at every step.
+  const [stepping, setStepping] = useState(false);
+  const stepTarget = useRef<number | null>(null);
+  const settleTimer = useRef(0);
   const [zoomNote, setZoomNote] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
   const [typeOpen, setTypeOpen] = useState(false);
@@ -278,6 +283,9 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     (z: number, at?: Point, exact = false) => {
       const next = clampZoom(z, exact);
       originRef.current = at ?? null;
+      clearTimeout(settleTimer.current);
+      stepTarget.current = null;
+      setStepping(false);
       setZoomState(next);
       setPreview(null);
       setZoomNote(true);
@@ -292,6 +300,22 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     },
     [clampZoom, format, bookId],
   );
+  const stepBy = useCallback(
+    (dir: 1 | -1) => {
+      const step = zoomLimits(format).step;
+      const base = stepTarget.current ?? zoomRef.current;
+      if (format !== "pdf") return setZoom(base + dir * step);
+      const next = clampZoom(base + dir * step);
+      originRef.current = null;
+      stepTarget.current = next;
+      setStepping(true);
+      setPreview(next === zoomRef.current ? null : next);
+      clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(() => setZoom(stepTarget.current ?? zoomRef.current), 150);
+    },
+    [format, clampZoom, setZoom],
+  );
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
   const fit = (mode: FitMode) => {
     const z = fitRef.current(mode);
     if (z) setZoom(z, undefined, true);
@@ -311,14 +335,13 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         return;
       }
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea")) return;
-      const step = zoomLimits(format).step;
-      if (e.key === "=" || e.key === "+") setZoom(zoomRef.current + step);
-      else if (e.key === "-" || e.key === "_") setZoom(zoomRef.current - step);
+      if (e.key === "=" || e.key === "+") stepBy(1);
+      else if (e.key === "-" || e.key === "_") stepBy(-1);
       else if (e.key === "0") setZoom(1);
       else return;
       e.preventDefault();
     },
-    [format, setZoom],
+    [format, setZoom, stepBy],
   );
   const canSearch = !!book && READABLE.has(book.format) && book.format !== "cbz";
   canSearchRef.current = canSearch;
@@ -533,8 +556,8 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setZoom(zoom - lim.step)}
-              disabled={zoom <= lim.min}
+              onClick={() => stepBy(-1)}
+              disabled={(preview ?? zoom) <= lim.min}
               aria-label={pageZoom(book.format) ? "Zoom out" : "Smaller text"}
             >
               {pageZoom(book.format) ? "−" : <span className="reader__a reader__a--small">A</span>}
@@ -542,8 +565,8 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setZoom(zoom + lim.step)}
-              disabled={zoom >= lim.max}
+              onClick={() => stepBy(1)}
+              disabled={(preview ?? zoom) >= lim.max}
               aria-label={pageZoom(book.format) ? "Zoom in" : "Larger text"}
             >
               {pageZoom(book.format) ? "+" : <span className="reader__a">A</span>}
@@ -627,7 +650,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
           <FoliateViewer key={`${book.id}:${rtl ? "rtl" : "ltr"}`} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
@@ -778,6 +801,8 @@ interface EngineProps {
   zoom: number;
   /** Where a pinch in progress would land, for a live preview. */
   preview: number | null;
+  /** The preview comes from a button or key step (animate it) rather than fingers (follow them). */
+  smooth?: boolean;
   /** Pinch handling for content the reader's own listeners can't see (the book's frames). */
   pinch: () => PinchHandlers;
   /** The engine fills this in: what zoom each Fit option means for the page on screen (#43). */
@@ -1165,13 +1190,12 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [pageW, setPageW] = useState(612);
   const [doc, setDoc] = useState<PdfDoc | null>(null);
   const [ratio, setRatio] = useState(1.414);
-  const [width, setWidth] = useState(800);
   const rendered = useRef(new Map<number, { cancel(): void }>());
   // The page to keep in view while page sizes settle (first load, window resizes).
   const anchor = useRef(Math.max(1, Number(start) || 1));
@@ -1208,7 +1232,9 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
     return () => ro.disconnect();
   }, []);
   const [fit, setFit] = useState(800);
-  useEffect(() => setWidth(Math.round(fit * zoom)), [fit, zoom]);
+  // Derived in the same render as the zoom, so the new width, the restored scroll and the removed
+  // preview transform all land in one frame (an effect here left a frame at the old size).
+  const width = Math.round(fit * zoom);
 
   // Fit options: the zoom at which a page is as wide as the reader, wholly in view, or 100% (96 dpi).
   fitRef.current = (mode) => {
@@ -1325,56 +1351,99 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
     snapshot();
   }, [doc, goToPage, snapshot]);
 
-  // Render pages near the viewport; drop canvases far away to keep memory flat on long PDFs.
+  // Render pages near the viewport, the one in view first; drop canvases far away to keep memory
+  // flat on long PDFs. After a zoom the old canvas stays, stretched, until the sharp one is ready, so
+  // a page is never blank; its stale text layer is hidden meanwhile (`is-stale`).
   useEffect(() => {
     const root = scrollRef.current;
     if (!doc || !root) return;
     const map = rendered.current;
+    let dead = false; // this run's width is out of date once true
+    const want = new Set<HTMLElement>();
+    let running = 0;
+    const slots = root.querySelectorAll<HTMLElement>("[data-page]");
+    slots.forEach((el) => el.classList.add("is-stale"));
+
+    const draw = (slot: HTMLElement) => {
+      const n = Number(slot.dataset.page);
+      let task: { cancel(): void } | null = null;
+      let text: { cancel(): void } | null = null;
+      const entry = { cancel: () => (task?.cancel(), text?.cancel()) };
+      map.set(n, entry);
+      running++;
+      const finish = () => {
+        running--;
+        pump();
+      };
+      void doc
+        .getPage(n)
+        .then(async (page) => {
+          if (dead || map.get(n) !== entry) return;
+          const dpr = Math.min(2, devicePixelRatio || 1);
+          const base = width / page.getViewport({ scale: 1 }).width;
+          let vp = page.getViewport({ scale: base * dpr });
+          // Re-drawn at the new zoom (not a stretched bitmap), within what a canvas can hold.
+          if (vp.width * vp.height > MAX_CANVAS_PIXELS) vp = page.getViewport({ scale: base * dpr * Math.sqrt(MAX_CANVAS_PIXELS / (vp.width * vp.height)) });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.floor(vp.width);
+          canvas.height = Math.floor(vp.height);
+          const t = page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport: vp });
+          task = t;
+          await t.promise;
+          if (dead || map.get(n) !== entry) return;
+          // Text first, then swap canvas, highlights and text in together: no frame without a page.
+          const layer = await textLayer(page, width / page.getViewport({ scale: 1 }).width);
+          text = layer;
+          const div = await layer.done;
+          if (dead || map.get(n) !== entry) return layer.cancel();
+          slot.style.aspectRatio = `${vp.width} / ${vp.height}`;
+          slot.replaceChildren(canvas);
+          drawPdfMarks(slot, marks.current.list, isDark());
+          slot.append(div);
+          slot.classList.remove("is-stale");
+        })
+        .catch(() => {})
+        .finally(finish);
+    };
+    // At most two at a time, nearest to the middle of the screen first.
+    const pump = () => {
+      while (!dead && running < 2 && want.size) {
+        const mid = root.scrollTop + root.clientHeight / 2;
+        let best: HTMLElement | null = null;
+        let bestD = Infinity;
+        for (const el of want) {
+          const d = Math.abs(el.offsetTop + el.offsetHeight / 2 - mid);
+          if (d < bestD) (best = el), (bestD = d);
+        }
+        if (!best) return;
+        want.delete(best);
+        if (!map.has(Number(best.dataset.page))) draw(best);
+      }
+    };
     const io = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
           const slot = e.target as HTMLElement;
           const n = Number(slot.dataset.page);
-          if (e.isIntersecting && !map.has(n)) {
-            let task: { cancel(): void } | null = null;
-            let text: { cancel(): void } | null = null;
-            map.set(n, { cancel: () => (task?.cancel(), text?.cancel()) });
-            void doc.getPage(n).then((page) => {
-              if (!map.has(n)) return;
-              const dpr = Math.min(2, devicePixelRatio || 1);
-              const base = width / page.getViewport({ scale: 1 }).width;
-              let vp = page.getViewport({ scale: base * dpr });
-              // Re-drawn at the new zoom (not a stretched bitmap), within what a canvas can hold.
-              if (vp.width * vp.height > MAX_CANVAS_PIXELS) vp = page.getViewport({ scale: base * dpr * Math.sqrt(MAX_CANVAS_PIXELS / (vp.width * vp.height)) });
-              const canvas = document.createElement("canvas");
-              canvas.width = Math.floor(vp.width);
-              canvas.height = Math.floor(vp.height);
-              slot.style.aspectRatio = `${vp.width} / ${vp.height}`;
-              const t = page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport: vp });
-              task = t;
-              t.promise
-                .then(async () => {
-                  slot.replaceChildren(canvas);
-                  // Highlights on top, then invisible text to select from (#48).
-                  drawPdfMarks(slot, marks.current.list, isDark());
-                  const layer = await textLayer(page, width / page.getViewport({ scale: 1 }).width);
-                  if (!map.has(n)) return layer.cancel();
-                  text = layer;
-                  slot.append(await layer.done);
-                })
-                .catch(() => {});
-            });
-          } else if (!e.isIntersecting && map.has(n)) {
-            map.get(n)!.cancel();
-            map.delete(n);
-            slot.replaceChildren();
+          if (e.isIntersecting) {
+            if (!map.has(n)) want.add(slot);
+          } else {
+            want.delete(slot);
+            if (map.has(n)) {
+              map.get(n)!.cancel();
+              map.delete(n);
+              slot.replaceChildren();
+              slot.classList.remove("is-stale");
+            }
           }
         }
+        pump();
       },
       { root, rootMargin: "150% 0px" },
     );
-    root.querySelectorAll("[data-page]").forEach((el) => io.observe(el));
+    slots.forEach((el) => io.observe(el));
     return () => {
+      dead = true;
       io.disconnect();
       map.forEach((t) => t.cancel());
       map.clear();
@@ -1437,6 +1506,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef,
       <div
         className="pdf-pages"
         ref={pagesRef}
+        data-smooth={smooth ? "" : undefined}
         style={preview !== null ? { transform: `scale(${preview / zoom})`, transformOrigin: previewOrigin() } : undefined}
       >
         {doc &&
