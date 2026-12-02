@@ -26,6 +26,21 @@ test("everything under /api needs a session, except health and the auth endpoint
   }
 });
 
+test("percent-encoded and odd paths cannot get around the session check", async () => {
+  const { app } = await buildApp(testConfig(), { logger: false, background: false });
+  try {
+    for (const url of ["/%61pi/library", "/%61pi/books/x/file", "/api%2Flibrary", "/api/health/../library", "/%61pi/%6Cibrary?x=1", "/api/%zz", "//api/library"]) {
+      const res = await app.inject({ url });
+      assert.notEqual(res.statusCode, 200, url);
+      assert.ok(!res.body.includes("shelves"), url);
+    }
+    assert.equal((await app.inject({ url: "/%61pi/library" })).statusCode, 401);
+    assert.equal((await app.inject({ url: "/%61pi/health" })).statusCode, 200, "public routes stay public");
+  } finally {
+    await app.close();
+  }
+});
+
 test("setup works once, signs you in, and sets a safe cookie", async () => {
   const { app, res, cookie } = await setup();
   try {

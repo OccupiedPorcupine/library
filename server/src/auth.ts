@@ -81,8 +81,18 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
   // One gate for the whole API (book files and covers live under /api too). The built web app is served
   // outside /api, so the login page still loads.
   app.addHook("onRequest", async (req, reply) => {
-    const path = req.url.split("?")[0]!;
-    if (!path.startsWith("/api/") || PUBLIC.has(path)) return;
+    // The router percent-decodes before matching ("/%61pi/library" is "/api/library"), so decide from the
+    // route that matched, not the raw URL. For anything unmatched, use the decoded path, and gate when unsure.
+    const route = req.routeOptions?.url;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(req.url.split("?")[0]!);
+    } catch {
+      decoded = "/api/";
+    }
+    const matchesApi = !!route && route.startsWith("/api/");
+    if (!matchesApi && !decoded.startsWith("/api/")) return;
+    if (route ? PUBLIC.has(route) : PUBLIC.has(decoded)) return;
     const session = currentSession(req, reply);
     if (!session) {
       reply.header("Cache-Control", "no-store");
