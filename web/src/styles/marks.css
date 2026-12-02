@@ -128,6 +128,20 @@
   user-select: none;
   -webkit-user-select: none;
 }
+/* Touch screens: dock the toolbar above the progress bar instead of floating by the selection,
+   where iOS's own callout can still appear (#53). Desktop is unchanged. */
+@media (pointer: coarse) {
+  .marks-menu--dock {
+    inset: auto 0 calc(52px + env(safe-area-inset-bottom)) 0 !important;
+    width: max-content;
+    max-width: calc(100vw - 16px);
+    margin: 0 auto;
+    overflow-x: auto;
+  }
+  .marks-menu--dock .marks-menu__btn--copy {
+    display: none;
+  }
+}
 .marks-menu__swatches {
   display: flex;
   gap: 2px;

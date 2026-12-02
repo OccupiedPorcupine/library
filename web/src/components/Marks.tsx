@@ -30,7 +30,7 @@ export function SelectionMenu({
   // Above the text, or below it on touch screens, where the phone's own menu sits above.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || (coarse() && !current)) return;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const gap = 10;
@@ -41,13 +41,13 @@ export function SelectionMenu({
     const below = coarse() ? roomBelow || !roomAbove : !roomAbove && roomBelow;
     const top = below ? at.bottom + gap : roomAbove ? at.top - h - gap : Math.max(64, (at.top + at.bottom) / 2 - h / 2);
     setPos({ left, top });
-  }, [at]);
+  }, [at, current]);
 
   // Buttons must not take the selection away before they're pressed.
   const keep = (e: React.MouseEvent) => e.preventDefault();
 
   return (
-    <div className="marks-menu" ref={ref} style={pos} role="toolbar" aria-label={current ? "Highlight" : "Highlight selection"} onMouseDown={keep}>
+    <div className={`marks-menu${current ? "" : " marks-menu--dock"}`} ref={ref} style={coarse() && !current ? undefined : pos} role="toolbar" aria-label={current ? "Highlight" : "Highlight selection"} onMouseDown={keep}>
       <div className="marks-menu__swatches">
         {COLORS.map((c) => (
           <button
@@ -65,7 +65,7 @@ export function SelectionMenu({
       <button type="button" className="marks-menu__btn" onClick={onNote}>
         {current?.note ? "Edit note" : "Note"}
       </button>
-      <button type="button" className="marks-menu__btn" onClick={onCopy}>
+      <button type="button" className="marks-menu__btn marks-menu__btn--copy" onClick={onCopy}>
         Copy
       </button>
       {onDelete && (
