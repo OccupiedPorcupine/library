@@ -2372,3 +2372,71 @@ button.toc__row:focus-visible .toc__go {
 .reader__fit button:hover {
   background: var(--hairline);
 }
+
+/* Reading settings panel (#5). */
+.reader__type {
+  position: absolute;
+  top: calc(60px + env(safe-area-inset-top));
+  right: 12px;
+  z-index: 3;
+  display: grid;
+  gap: 12px;
+  width: min(340px, calc(100vw - 24px));
+  padding: 14px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--hairline);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-3), var(--highlight-top);
+  animation: pop var(--med) var(--ease);
+}
+.reader__type-row {
+  display: grid;
+  grid-template-columns: 84px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.reader__type-row > .reader__seg {
+  grid-column: 2 / 4;
+}
+.reader__type-label {
+  color: var(--ink-faint);
+}
+.reader__type-value {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+}
+.reader__seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--hairline);
+}
+.reader__seg button {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.reader__seg button[aria-pressed="true"] {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-1, 0 1px 2px rgb(0 0 0 / 0.2));
+}
+.reader__type-reset {
+  justify-self: start;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}

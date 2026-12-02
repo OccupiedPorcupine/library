@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { FoliateView } from "foliate-js/view.js";
 import { api, type BookDetail, type TocEntry } from "../lib/api";
+import { DEFAULT_TYPOGRAPHY, FONT_STACK, LINE_HEIGHT, loadTypography, MARGINS, saveTypography, type TypeFlow, type TypeFont, type TypeMargin, type Typography } from "../lib/typography";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
+import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
 import { drawPdfMarks, textLayer, watchPdfSelection } from "../lib/pdfMarks";
 import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SelectionMenu } from "./Marks";
 
 /** Formats the in-app reader can open. Anything else opens as a raw file. */
-export const READABLE = new Set(["epub", "mobi", "azw3", "fb2", "cbz", "pdf"]);
+export const READABLE = new Set(["epub", "mobi", "azw3", "fb2", "cbz", "pdf", "txt", "md"]);
 
 /** Where a contents entry points: an href inside the book, or a page number for PDFs. */
 export function tocTarget(format: string, t: TocEntry): string | null {
@@ -175,6 +177,15 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const [preview, setPreview] = useState<number | null>(null);
   const [zoomNote, setZoomNote] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
+  const [typeOpen, setTypeOpen] = useState(false);
+  const [typo, setTypo] = useState(loadTypography);
+  const updateTypo = useCallback((patch: Partial<Typography>) => {
+    setTypo((t) => {
+      const next = { ...t, ...patch };
+      saveTypography(next);
+      return next;
+    });
+  }, []);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
   // Where the last pinch or wheel zoom happened, for the engine to keep under the finger. Cleared by
@@ -223,16 +234,17 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     },
     [format, setZoom],
   );
-  // The Fit menu closes on a press anywhere outside it and its button.
+  // The Fit and Aa menus close on a press anywhere outside them and their buttons.
   useEffect(() => {
-    if (!fitOpen) return;
+    if (!fitOpen && !typeOpen) return;
     const away = (e: PointerEvent) => {
-      if (e.target instanceof Element && e.target.closest("[data-fit-menu], [data-fit-toggle]")) return;
+      if (e.target instanceof Element && e.target.closest("[data-fit-menu], [data-fit-toggle], [data-type-menu], [data-type-toggle]")) return;
       setFitOpen(false);
+      setTypeOpen(false);
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
-  }, [fitOpen]);
+  }, [fitOpen, typeOpen]);
   useEffect(() => {
     if (!READABLE.has(format)) return;
     document.addEventListener("keydown", zoomKey);
@@ -293,6 +305,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       if (e.key !== "Escape") return;
       if (menu) (setMenu(null), clearSel.current());
       else if (fitOpen) setFitOpen(false);
+      else if (typeOpen) setTypeOpen(false);
       else if (marksOpen) setMarksOpen(false);
       else if (tocOpen) setTocOpen(false);
       else onClose();
@@ -304,7 +317,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       document.removeEventListener("keydown", key);
       document.documentElement.style.overflow = overflow;
     };
-  }, [onClose, tocOpen, marksOpen, menu, fitOpen]);
+  }, [onClose, tocOpen, marksOpen, menu, fitOpen, typeOpen]);
 
   const start = at ?? store.get(bookId);
   const pct = Math.round(where.fraction * 100);
@@ -341,8 +354,13 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
             >
               {pageZoom(book.format) ? "+" : <span className="reader__a">A</span>}
             </button>
+            {!pageZoom(book.format) && (
+              <button type="button" className="icon-btn reader__fit-btn" data-type-toggle onClick={() => (setTypeOpen((o) => !o), setFitOpen(false))} aria-haspopup="dialog" aria-expanded={typeOpen} aria-label="Reading settings" title="Reading settings">
+                Aa
+              </button>
+            )}
             {pageZoom(book.format) && (
-              <button type="button" className="icon-btn reader__fit-btn" data-fit-toggle onClick={() => setFitOpen((o) => !o)} aria-haspopup="menu" aria-expanded={fitOpen} aria-label="Fit options" title="Fit options (Cmd/Ctrl + 0 resets)">
+              <button type="button" className="icon-btn reader__fit-btn" data-fit-toggle onClick={() => (setFitOpen((o) => !o), setTypeOpen(false))} aria-haspopup="menu" aria-expanded={fitOpen} aria-label="Fit options" title="Fit options (Cmd/Ctrl + 0 resets)">
                 Fit
               </button>
             )}
@@ -389,13 +407,15 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         </div>
       )}
 
+      {typeOpen && book && !pageZoom(book.format) && <TypePanel t={typo} onChange={updateTypo} />}
+
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} typo={typo} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
-          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} typo={typo} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {bookmarkHere && <span className="reader__ribbon" aria-hidden />}
         {marks.error && (
@@ -489,12 +509,46 @@ interface EngineProps {
   fitRef: React.MutableRefObject<(mode: FitMode) => number | null>;
   /** Where the last zoom happened (client coordinates); the engine keeps that spot in place, then clears it. */
   originRef: React.MutableRefObject<Point | null>;
+  /** Reading settings for reflowable books. */
+  typo: Typography;
   /** Cmd/Ctrl + = - 0, for keys pressed inside the book's own frames. */
   zoomKey: (e: KeyboardEvent) => void;
   /** Highlights to draw, and where to report selections and taps on highlights (#48). */
   marks: React.MutableRefObject<MarksBridge>;
   markList: Annotation[];
   clearSel: React.MutableRefObject<() => void>;
+}
+
+/** Reading settings for reflowable books: font, line height, margins, justification, layout. */
+function TypePanel({ t, onChange }: { t: Typography; onChange: (patch: Partial<Typography>) => void }) {
+  const seg = <V extends string>(label: string, value: V, options: [V, string][], set: (v: V) => void) => (
+    <div className="reader__type-row" role="group" aria-label={label}>
+      <span className="reader__type-label">{label}</span>
+      <div className="reader__seg">
+        {options.map(([v, text]) => (
+          <button key={v} type="button" aria-pressed={value === v} onClick={() => set(v)}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div className="reader__type" data-type-menu role="dialog" aria-label="Reading settings">
+      {seg<TypeFont>("Font", t.font, [["book", "Book"], ["serif", "Serif"], ["sans", "Sans"]], (font) => onChange({ font }))}
+      <label className="reader__type-row">
+        <span className="reader__type-label">Line height</span>
+        <input type="range" min={LINE_HEIGHT.min} max={LINE_HEIGHT.max} step={LINE_HEIGHT.step} value={t.lineHeight} onChange={(e) => onChange({ lineHeight: Number(e.target.value) })} />
+        <span className="reader__type-value">{t.lineHeight.toFixed(1)}</span>
+      </label>
+      {seg<TypeMargin>("Margins", t.margin, [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"]], (margin) => onChange({ margin }))}
+      {seg<"on" | "off">("Justify", t.justify ? "on" : "off", [["off", "Off"], ["on", "On"]], (v) => onChange({ justify: v === "on" }))}
+      {seg<TypeFlow>("Layout", t.flow, [["paginated", "Pages"], ["scrolled", "Scroll"]], (flow) => onChange({ flow }))}
+      <button type="button" className="reader__type-reset" onClick={() => onChange(DEFAULT_TYPOGRAPHY)}>
+        Reset to defaults
+      </button>
+    </div>
+  );
 }
 
 // ---------- foliate-js: EPUB, MOBI/AZW3, FB2, CBZ ----------
@@ -507,11 +561,14 @@ const MIME: Record<string, string> = {
   azw3: "application/vnd.amazon.ebook",
 };
 
-function bookCss(dark: boolean, size = 1) {
+function bookCss(dark: boolean, size = 1, t: Typography = DEFAULT_TYPOGRAPHY) {
   return `
     html { color-scheme: ${dark ? "dark" : "light"}; }
     html, body { background: transparent !important; color: ${dark ? "#e6e3dc" : "#1d1f24"} !important; }
-    body { font-size: ${(1.08 * size).toFixed(3)}em; line-height: 1.6; }
+    body { font-size: ${(1.08 * size).toFixed(3)}em; line-height: ${t.lineHeight}; }
+    ${t.font === "book" ? "" : `html, body, p, li, blockquote, div, span, h1, h2, h3, h4, h5, h6 { font-family: ${FONT_STACK[t.font]} !important; }`}
+    p, li, blockquote, dd { line-height: ${t.lineHeight} !important; }
+    ${t.justify ? "p, li, blockquote, dd { text-align: justify !important; hyphens: auto; -webkit-hyphens: auto; }" : ""}
     a:link, a:visited { color: ${dark ? "#e0b46a" : "#1d2b44"} !important; }
     img, svg { ${dark ? "filter: brightness(.9);" : ""} }
     /* iOS: no system callout (Copy · Look Up · …) over the selection, so it can't collide with our toolbar (#53). */
@@ -522,7 +579,7 @@ function bookCss(dark: boolean, size = 1) {
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, zoomKey, marks, markList, clearSel }: EngineProps) {
+function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, zoomKey, typo, marks, markList, clearSel }: EngineProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
   const marksLayer = useRef<ReturnType<typeof attachFoliateMarks> | null>(null);
@@ -533,9 +590,33 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
   const sectionRef = useRef<number | null>(null);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const typeRef = useRef(typo);
+  typeRef.current = typo;
+  // Typography (#5): font, line height and justification go in the book's stylesheet; margins and
+  // paginated/scrolled are renderer attributes. Re-laying out can move the page, so go back to where
+  // the reader was afterwards.
+  const typeApplied = useRef(typo);
+  const applyTypography = (t: Typography) => {
+    const view = viewRef.current;
+    const r = view?.renderer;
+    if (!view || !r?.setStyles) return;
+    const at = view.lastLocation?.cfi;
+    const m = MARGINS[t.margin];
+    r.setAttribute("margin", `${m.margin}px`);
+    r.setAttribute("max-inline-size", `${m.maxInline}px`);
+    r.setAttribute("flow", t.flow);
+    r.setStyles(bookCss(isDark(), zoomRef.current, t));
+    // Foliate lays the new styles out a beat later; going back before that would be undone by it.
+    if (at) window.setTimeout(() => void view.goTo(at), 150);
+  };
+  useEffect(() => {
+    if (typeApplied.current === typo) return;
+    typeApplied.current = typo;
+    applyTypography(typo);
+  }, [typo]);
   // A new text size re-lays the book out around the current spot.
   useEffect(() => {
-    viewRef.current?.renderer?.setStyles?.(bookCss(isDark(), zoom));
+    viewRef.current?.renderer?.setStyles?.(bookCss(isDark(), zoom, typeRef.current));
   }, [zoom]);
 
   // Comics (fixed layout) zoom through the renderer's own `zoom` attribute. 1 means "fit the page";
@@ -622,8 +703,13 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       await import("foliate-js/view.js");
       const res = await fetch(api.fileUrl(book.id));
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      // TXT and Markdown are turned into a book foliate can open (#5); the rest it reads itself.
       // foliate-js tells formats apart by file name and type, so give it both.
-      const file = new File([await res.blob()], book.fileName, { type: MIME[book.format] ?? "" });
+      const blob = await res.blob();
+      const file: File | TextBook =
+        book.format === "txt" || book.format === "md"
+          ? await (await import("../lib/textBook")).makeTextBook(await blob.text(), book.format, book.title)
+          : new File([blob], book.fileName, { type: MIME[book.format] ?? "" });
       if (cancelled) return;
       const view = document.createElement("foliate-view") as FoliateView;
       view.className = "reader__foliate";
@@ -673,11 +759,12 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       await view.open(file);
       // Slide between pages, following a finger on touch screens (foliate's "animated" mode).
       if (!reducedMotion()) view.renderer.setAttribute("animated", "");
-      view.renderer.setAttribute("max-inline-size", "680px");
-      view.renderer.setAttribute("margin", "56px");
+      view.renderer.setAttribute("max-inline-size", `${MARGINS[typeRef.current.margin].maxInline}px`);
+      view.renderer.setAttribute("margin", `${MARGINS[typeRef.current.margin].margin}px`);
       view.renderer.setAttribute("gap", "6%");
+      if (typeRef.current.flow === "scrolled" && view.renderer.setStyles) view.renderer.setAttribute("flow", "scrolled");
       // Fixed-layout (pre-paginated) books get a renderer without setStyles.
-      view.renderer.setStyles?.(bookCss(isDark(), zoomRef.current));
+      view.renderer.setStyles?.(bookCss(isDark(), zoomRef.current, typeRef.current));
       goRef.current = (target) => void view.goTo(target);
       // A saved spot can stop fitting (e.g. a book repacked from comic to EPUB): start over then.
       if (start) await view.init({ lastLocation: start }).catch(() => view.init({ showTextStart: true }));
@@ -688,7 +775,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
 
     const theme = matchMedia("(prefers-color-scheme: dark)");
     const retheme = () => {
-      viewRef.current?.renderer?.setStyles?.(bookCss(isDark(), zoomRef.current));
+      viewRef.current?.renderer?.setStyles?.(bookCss(isDark(), zoomRef.current, typeRef.current));
       marksLayer.current?.redrawAll();
     };
     theme.addEventListener("change", retheme);
