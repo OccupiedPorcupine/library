@@ -30,6 +30,14 @@ export const config = {
   },
   /** Let the AI put new books on existing shelves by itself (new shelves are only ever suggested). */
   aiAutoShelve: env("AI_AUTO_SHELVE", "true") === "true",
+  /** Behind tailscale serve / cloudflared: believe X-Forwarded-For and X-Forwarded-Proto. */
+  trustProxy: env("TRUST_PROXY", "true") === "true",
+  auth: {
+    /** Login failures allowed per IP within the window before it is locked out. */
+    maxLoginFailures: Number(env("LOGIN_MAX_FAILURES", "5")),
+    loginWindowMs: Number(env("LOGIN_WINDOW_MINUTES", "15")) * 60_000,
+    sessionDays: 180,
+  },
   maxUploadBytes: Number(env("MAX_UPLOAD_MB", "1024")) * 1024 * 1024,
   storage: {
     driver: env("STORAGE_DRIVER", "local") as "local" | "s3",
