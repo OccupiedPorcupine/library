@@ -28,7 +28,7 @@ SMB example:
 
 Then `sudo mkdir -p /mnt/nas/books && sudo mount -a`.
 
-Prefer object storage? Run MinIO (or Garage) and set `STORAGE_DRIVER=s3` plus the `S3_*` settings in `.env` instead.
+Prefer object storage? Run MinIO (or Garage) and set `STORAGE_DRIVER=s3` plus the `S3_*` settings in `.env` instead. More detail (Proxmox bind mounts, S3 settings) is in [storage.md](storage.md).
 
 ## 3. Run the app
 
