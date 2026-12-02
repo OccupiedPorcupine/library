@@ -6,6 +6,7 @@ import { appIsDark, CONTENT, loadThemePref, resolveTheme, saveThemePref, THEMES,
 import { findInText, MAX_HITS, type BookSearcher, type SearchHit } from "../lib/bookSearch";
 import { deviceName } from "../lib/device";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
+import { wheelSwipe } from "../lib/wheelSwipe";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
@@ -68,6 +69,7 @@ const store = {
 /** Text size for reflowable books (kept across books), or page zoom for PDFs and comics (kept per book, #43). */
 const TEXT_KEY = "reader:text-size";
 const zoomStoreKey = (id: string) => `reader:zoom:${id}`;
+const PDF_MODE_KEY = "reader:pdf-mode";
 const pageZoom = (format: string) => format === "pdf" || format === "cbz";
 const zoomLimits = (format: string) =>
   format === "pdf" ? { min: 0.4, max: 4, step: 0.25 } : format === "cbz" ? { min: 1, max: 4, step: 0.25 } : { min: 0.7, max: 2, step: 0.1 };
@@ -242,6 +244,23 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     setFitOpen(false);
     try {
       localStorage.setItem(`reader:rtl:${bookId}`, next ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  };
+  // PDFs read a page at a time (swipe like an EPUB) or as one scroll; the choice is per device (#68).
+  const [pdfPaged, setPdfPaged] = useState(() => {
+    try {
+      return localStorage.getItem(PDF_MODE_KEY) !== "scroll";
+    } catch {
+      return true;
+    }
+  });
+  const choosePdfMode = (paged: boolean) => {
+    setPdfPaged(paged);
+    setFitOpen(false);
+    try {
+      localStorage.setItem(PDF_MODE_KEY, paged ? "pages" : "scroll");
     } catch {
       /* private mode */
     }
@@ -634,6 +653,13 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
               {FIT_LABEL[m]}
             </button>
           ))}
+          {book.format === "pdf" &&
+            ([true, false] as const).map((paged) => (
+              <button key={String(paged)} type="button" role="menuitemradio" aria-checked={pdfPaged === paged} className="reader__fit-toggle" onClick={() => choosePdfMode(paged)}>
+                {paged ? "Pages (swipe)" : "Scroll"}
+                <span aria-hidden>{pdfPaged === paged ? "On" : ""}</span>
+              </button>
+            ))}
           {book.format === "cbz" && (
             <button type="button" role="menuitemcheckbox" aria-checked={rtl} className="reader__fit-toggle" onClick={toggleRtl}>
               Right-to-left (manga)
@@ -650,7 +676,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} paged={pdfPaged} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
           <FoliateViewer key={`${book.id}:${rtl ? "rtl" : "ltr"}`} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
@@ -803,6 +829,8 @@ interface EngineProps {
   preview: number | null;
   /** The preview comes from a button or key step (animate it) rather than fingers (follow them). */
   smooth?: boolean;
+  /** PDFs: one page at a time (#68) rather than one long scroll. */
+  paged?: boolean;
   /** Pinch handling for content the reader's own listeners can't see (the book's frames). */
   pinch: () => PinchHandlers;
   /** The engine fills this in: what zoom each Fit option means for the page on screen (#43). */
@@ -1012,22 +1040,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
     const host = hostRef.current!;
     const pageKeys = (e: KeyboardEvent) => (zoomKey(e), keyTurn(e));
     // Two-finger sideways swipe: one page per gesture, then wait for the gesture to finish.
-    let acc = 0;
-    let lockedUntil = 0;
-    let idle = 0;
-    const swipe = (e: WheelEvent) => {
-      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-      e.preventDefault();
-      clearTimeout(idle);
-      idle = window.setTimeout(() => (acc = 0), 180);
-      const now = performance.now();
-      if (now < lockedUntil) return void (lockedUntil = now + 180);
-      acc += e.deltaX;
-      if (Math.abs(acc) < 50) return;
-      turn(acc > 0 ? 1 : -1);
-      acc = 0;
-      lockedUntil = now + 450;
-    };
+    const swipe = wheelSwipe(turn);
     host.addEventListener("wheel", swipe, { passive: false });
     (async () => {
       const foliate = await import("foliate-js/view.js");
@@ -1162,7 +1175,6 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
 
     return () => {
       cancelled = true;
-      clearTimeout(idle);
       host.removeEventListener("wheel", swipe);
       viewRef.current?.close();
       viewRef.current?.remove();
@@ -1199,7 +1211,7 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth, paged = false, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [pageW, setPageW] = useState(612);
@@ -1208,6 +1220,14 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   const rendered = useRef(new Map<number, { cancel(): void }>());
   // The page to keep in view while page sizes settle (first load, window resizes).
   const anchor = useRef(Math.max(1, Number(start) || 1));
+  // Paged reading (#68): the page on screen, and a hook for the renderer to follow it.
+  const [cur, setCur] = useState(anchor.current);
+  const curRef = useRef(cur);
+  const pagedRef = useRef(paged);
+  pagedRef.current = paged;
+  const pagedSync = useRef<(() => void) | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const dirRef = useRef<1 | -1>(1);
 
   useEffect(() => {
     let cancelled = false;
@@ -1236,10 +1256,13 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setFit(Math.min(900, el.clientWidth - 32)));
+    // Paged: the whole page fits the screen at 100%. Scrolling: the page is as wide as the reader.
+    const size = () => setFit(paged ? Math.max(120, Math.min(el.clientWidth - 32, (el.clientHeight - 72) / ratio)) : Math.min(900, el.clientWidth - 32));
+    const ro = new ResizeObserver(size);
     ro.observe(el);
+    size();
     return () => ro.disconnect();
-  }, []);
+  }, [paged, ratio]);
   const [fit, setFit] = useState(800);
   // Derived in the same render as the zoom, so the new width, the restored scroll and the removed
   // preview transform all land in one frame (an effect here left a frame at the old size).
@@ -1284,10 +1307,38 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     snapshot();
   }, [width, doc, originRef, snapshot]);
 
-  const goToPage = useCallback((p: number, smooth = true) => {
-    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-page="${p}"]`);
-    el?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
-  }, []);
+  const report = useCallback(
+    (page: number) => {
+      if (!doc) return;
+      const label = [...book.toc].reverse().find((t) => t.page != null && t.page <= page)?.title;
+      onReport(doc.numPages > 1 ? (page - 1) / (doc.numPages - 1) : 1, String(page), label ? `${label} · p. ${page}` : `Page ${page} of ${doc.numPages}`, { page, pages: doc.numPages });
+    },
+    [doc, book.toc, onReport],
+  );
+
+  // Show page p (paged mode). `dir` is which way the reader is going, for where the next page starts.
+  const showPage = useCallback(
+    (p: number) => {
+      if (!doc) return;
+      const n = Math.min(doc.numPages, Math.max(1, p));
+      if (n === curRef.current) return;
+      dirRef.current = n > curRef.current ? 1 : -1;
+      curRef.current = n;
+      anchor.current = n;
+      setCur(n);
+      report(n);
+    },
+    [doc, report],
+  );
+
+  const goToPage = useCallback(
+    (p: number, smooth = true) => {
+      if (pagedRef.current) return showPage(p);
+      const el = scrollRef.current?.querySelector<HTMLElement>(`[data-page="${p}"]`);
+      el?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+    },
+    [showPage],
+  );
 
   useEffect(() => {
     goRef.current = (t) => ((anchor.current = Number(t)), goToPage(Number(t)));
@@ -1360,6 +1411,29 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     snapshot();
   }, [doc, goToPage, snapshot]);
 
+  // Switching between pages and scroll keeps the page being read.
+  const wasPaged = useRef(paged);
+  useLayoutEffect(() => {
+    if (wasPaged.current === paged) return;
+    wasPaged.current = paged;
+    if (!doc) return;
+    const p = Math.min(doc.numPages, Math.max(1, anchor.current));
+    curRef.current = p;
+    setCur(p);
+    if (!paged) scrollRef.current?.querySelector<HTMLElement>(`[data-page="${p}"]`)?.scrollIntoView({ block: "start" });
+    snapshot();
+  }, [paged, doc, snapshot]);
+
+  // A new page starts at its top (its left edge going forward, its right edge going back).
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!paged || !el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = dirRef.current > 0 ? 0 : el.scrollWidth;
+    snapshot();
+    pagedSync.current?.();
+  }, [cur, paged, snapshot]);
+
   // Render pages near the viewport, the one in view first; drop canvases far away to keep memory
   // flat on long PDFs. After a zoom the old canvas stays, stretched, until the sharp one is ready, so
   // a page is never blank; its stale text layer is hidden meanwhile (`is-stale`).
@@ -1421,7 +1495,9 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
         let best: HTMLElement | null = null;
         let bestD = Infinity;
         for (const el of want) {
-          const d = Math.abs(el.offsetTop + el.offsetHeight / 2 - mid);
+          // Paged: this page, then the next, then the previous. Scrolling: nearest the middle.
+          const n = Number(el.dataset.page);
+          const d = pagedRef.current ? Math.abs(n - curRef.current) * 2 + (n < curRef.current ? 1 : 0) : Math.abs(el.offsetTop + el.offsetHeight / 2 - mid);
           if (d < bestD) (best = el), (bestD = d);
         }
         if (!best) return;
@@ -1450,14 +1526,37 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       },
       { root, rootMargin: "150% 0px" },
     );
-    slots.forEach((el) => io.observe(el));
+    // Paged: no observer; the page on screen and its neighbours are drawn, the rest are dropped.
+    const sync = () => {
+      const c = curRef.current;
+      slots.forEach((slot) => {
+        const n = Number(slot.dataset.page);
+        if (Math.abs(n - c) <= 1) {
+          if (!map.has(n)) want.add(slot);
+        } else {
+          want.delete(slot);
+          if (map.has(n)) {
+            map.get(n)!.cancel();
+            map.delete(n);
+            slot.replaceChildren();
+            slot.classList.remove("is-stale");
+          }
+        }
+      });
+      pump();
+    };
+    if (paged) {
+      pagedSync.current = sync;
+      sync();
+    } else slots.forEach((el) => io.observe(el));
     return () => {
       dead = true;
+      pagedSync.current = null;
       io.disconnect();
       map.forEach((t) => t.cancel());
       map.clear();
     };
-  }, [doc, width]);
+  }, [doc, width, paged]);
 
   // Highlights: redraw when they change; report selections on the pages.
   useEffect(() => {
@@ -1472,10 +1571,15 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     return watchPdfSelection(root, () => marks.current, () => doc.numPages);
   }, [doc, marks, clearSel]);
 
-  // Current page from scroll position.
+  // Current page from scroll position (scrolling mode); paged mode just tracks where it is.
   useEffect(() => {
     const root = scrollRef.current;
     if (!doc || !root) return;
+    if (paged) {
+      report(curRef.current);
+      root.addEventListener("scroll", snapshot, { passive: true });
+      return () => root.removeEventListener("scroll", snapshot);
+    }
     let raf = 0;
     const onScroll = () => {
       cancelAnimationFrame(raf);
@@ -1489,14 +1593,139 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
         }
         anchor.current = page;
         snapshot();
-        const label = [...book.toc].reverse().find((t) => t.page != null && t.page <= page)?.title;
-        onReport(doc.numPages > 1 ? (page - 1) / (doc.numPages - 1) : 1, String(page), label ? `${label} · p. ${page}` : `Page ${page} of ${doc.numPages}`, { page, pages: doc.numPages });
+        report(page);
       });
     };
     root.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => (root.removeEventListener("scroll", onScroll), cancelAnimationFrame(raf));
-  }, [doc, book.toc, onReport, snapshot]);
+  }, [doc, paged, report, snapshot]);
+
+  // Turning slides the pages (like the EPUB reader's "animated" mode); a drag follows the finger.
+  const moveTimer = useRef(0);
+  const moving = useCallback((on: boolean, ms = 0) => {
+    const w = wrapRef.current;
+    if (!w) return;
+    clearTimeout(moveTimer.current);
+    if (on) w.dataset.moving = "";
+    if (!on)
+      moveTimer.current = window.setTimeout(() => {
+        delete w.dataset.moving;
+        delete w.dataset.anim;
+      }, ms);
+  }, []);
+  const turnPage = useCallback(
+    (side: -1 | 1) => {
+      if (reducedMotion()) return showPage(curRef.current + side);
+      const w = wrapRef.current;
+      if (w) w.dataset.anim = "";
+      moving(true);
+      showPage(curRef.current + side);
+      moving(false, 320);
+    },
+    [showPage, moving],
+  );
+
+  // Zoomed in, the page pans first; a turn only starts from its edge (swipe again to turn).
+  const atEdge = useCallback((side: -1 | 1) => {
+    const sc = scrollRef.current;
+    if (!sc) return true;
+    return side > 0 ? sc.scrollLeft >= sc.scrollWidth - sc.clientWidth - 1 : sc.scrollLeft <= 1;
+  }, []);
+
+  useEffect(() => {
+    const w = wrapRef.current;
+    const sc = scrollRef.current;
+    const pages = pagesRef.current;
+    if (!paged || !doc || !w || !sc || !pages) return;
+    // Two-finger sideways trackpad swipe, the same logic as the EPUB reader.
+    const swipe = wheelSwipe(turnPage, atEdge);
+    w.addEventListener("wheel", swipe, { passive: false });
+    // One finger: at the page edge a sideways drag follows the finger and turns on release.
+    let sx = 0;
+    let sy = 0;
+    let t0 = 0;
+    let mode: "idle" | "drag" | "native" = "native";
+    let edge: { l: boolean; r: boolean } = { l: false, r: false };
+    const ok = (side: -1 | 1) => curRef.current + side >= 1 && curRef.current + side <= doc.numPages;
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return void (mode = "native");
+      sx = e.touches[0]!.clientX;
+      sy = e.touches[0]!.clientY;
+      t0 = performance.now();
+      edge = { l: atEdge(-1), r: atEdge(1) };
+      mode = "idle";
+      delete w.dataset.anim;
+    };
+    const move = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        if (mode === "drag") pages.style.removeProperty("--drag");
+        return void (mode = "native");
+      }
+      if (mode === "native") return;
+      const dx = e.touches[0]!.clientX - sx;
+      const dy = e.touches[0]!.clientY - sy;
+      if (mode === "idle") {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        const side: -1 | 1 = dx < 0 ? 1 : -1;
+        const at = side > 0 ? edge.r : edge.l;
+        if (Math.abs(dx) > Math.abs(dy) * 1.2 && at && ok(side)) {
+          mode = "drag";
+          moving(true);
+        } else return void (mode = "native");
+      }
+      if (e.cancelable) e.preventDefault();
+      pages.style.setProperty("--drag", `${dx}px`);
+    };
+    const end = (e: TouchEvent) => {
+      if (mode !== "drag") return;
+      mode = "native";
+      const dx = (e.changedTouches[0]?.clientX ?? sx) - sx;
+      const fast = Math.abs(dx) / Math.max(1, performance.now() - t0) > 0.4 && Math.abs(dx) > 30;
+      const side: -1 | 1 = dx < 0 ? 1 : -1;
+      w.dataset.anim = "";
+      pages.style.removeProperty("--drag");
+      if ((Math.abs(dx) > sc.clientWidth * 0.25 || fast) && ok(side)) showPage(curRef.current + side);
+      moving(false, 320);
+    };
+    w.addEventListener("touchstart", start, { passive: true });
+    w.addEventListener("touchmove", move, { passive: false });
+    w.addEventListener("touchend", end);
+    w.addEventListener("touchcancel", end);
+    return () => {
+      w.removeEventListener("wheel", swipe);
+      w.removeEventListener("touchstart", start);
+      w.removeEventListener("touchmove", move);
+      w.removeEventListener("touchend", end);
+      w.removeEventListener("touchcancel", end);
+    };
+  }, [paged, doc, turnPage, atEdge, showPage, moving]);
+
+  // Keys turn pages: arrows, PageUp/PageDown, space. Zoomed in, they pan until the page's edge.
+  useEffect(() => {
+    if (!paged || !doc) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, .reader__toc, [role=menu]")) return;
+      // A focused button keeps its own space/enter.
+      if (e.key === " " && e.target instanceof HTMLElement && e.target.closest("button")) return;
+      const sc = scrollRef.current;
+      const tall = !!sc && sc.scrollHeight > sc.clientHeight + 1;
+      const page = e.key === "PageUp" || e.key === "PageDown" || e.key === " ";
+      // A page taller than the screen scrolls with PageUp/PageDown/space before it turns.
+      if (page && tall && sc) {
+        const up = e.key === "PageUp" || (e.key === " " && e.shiftKey);
+        const atEnd = up ? sc.scrollTop <= 1 : sc.scrollTop >= sc.scrollHeight - sc.clientHeight - 1;
+        if (!atEnd) return;
+      }
+      const side: -1 | 1 | 0 = e.key === "ArrowLeft" || e.key === "PageUp" || (e.key === " " && e.shiftKey) ? -1 : e.key === "ArrowRight" || e.key === "PageDown" || e.key === " " ? 1 : 0;
+      if (!side || (!page && !atEdge(side))) return;
+      e.preventDefault();
+      turnPage(side);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [paged, doc, turnPage, atEdge]);
 
   // While pinching, the pages scale around the fingers (relative to the page column).
   const previewOrigin = (): string => {
@@ -1511,18 +1740,32 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   };
 
   return (
-    <div className="reader__scroll" ref={scrollRef}>
-      <div
-        className="pdf-pages"
-        ref={pagesRef}
-        data-smooth={smooth ? "" : undefined}
-        style={preview !== null ? { transform: `scale(${preview / zoom})`, transformOrigin: previewOrigin() } : undefined}
-      >
-        {doc &&
-          Array.from({ length: doc.numPages }, (_, i) => (
-            <div key={i} className="pdf-page" data-page={i + 1} style={{ width, aspectRatio: `1 / ${ratio}` }} />
-          ))}
+    <div className="reader__paged" ref={wrapRef}>
+      <div className="reader__scroll" ref={scrollRef} data-paged={paged ? "" : undefined}>
+        <div
+          className="pdf-pages"
+          ref={pagesRef}
+          data-smooth={smooth ? "" : undefined}
+          data-paged={paged ? "" : undefined}
+          style={preview !== null ? { transform: `scale(${preview / zoom})`, transformOrigin: previewOrigin() } : undefined}
+        >
+          {doc &&
+            Array.from({ length: doc.numPages }, (_, i) => {
+              const n = i + 1;
+              const near = Math.abs(n - cur) <= 1;
+              const slot: React.CSSProperties = paged
+                ? { width, aspectRatio: `1 / ${ratio}`, position: n === cur ? "relative" : "absolute", top: 0, left: 0, display: near ? undefined : "none", transform: `translateX(calc(${(n - cur) * (width + 18)}px + var(--drag, 0px)))` }
+                : { width, aspectRatio: `1 / ${ratio}` };
+              return <div key={i} className="pdf-page" data-page={n} style={slot} />;
+            })}
+        </div>
       </div>
+      {paged && (
+        <>
+          <button type="button" className="reader__turn reader__turn--prev" aria-label="Previous page" onClick={() => turnPage(-1)} />
+          <button type="button" className="reader__turn reader__turn--next" aria-label="Next page" onClick={() => turnPage(1)} />
+        </>
+      )}
     </div>
   );
 }

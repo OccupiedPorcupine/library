@@ -3341,3 +3341,28 @@ button.toc__row:focus-visible .toc__go {
 .pdf-page.is-stale .textLayer {
   visibility: hidden;
 }
+
+/* Paged PDFs (#68): one page in the flow, its neighbours stacked beside it and pre-drawn. */
+.pdf-pages[data-paged] {
+  display: block;
+  position: relative;
+  width: max-content;
+  margin: 0 auto;
+  overflow: clip;
+}
+/* Slide between pages (#68): pages glide on a turn and follow a finger on a drag. While moving,
+   the neighbours show and the reader doesn't scroll under them. */
+.reader__paged[data-anim] .pdf-page {
+  transition: transform 280ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+.reader__paged[data-moving] .reader__scroll {
+  overflow: hidden;
+}
+.reader__paged[data-moving] .pdf-pages[data-paged] {
+  overflow: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader__paged[data-anim] .pdf-page {
+    transition: none;
+  }
+}
