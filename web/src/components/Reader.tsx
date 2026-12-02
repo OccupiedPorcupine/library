@@ -6,6 +6,7 @@ import { appIsDark, CONTENT, loadThemePref, resolveTheme, saveThemePref, THEMES,
 import { findInText, MAX_HITS, type BookSearcher, type SearchHit } from "../lib/bookSearch";
 import { deviceName } from "../lib/device";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
+import { wheelSwipe } from "../lib/wheelSwipe";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
@@ -1011,22 +1012,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
     const host = hostRef.current!;
     const pageKeys = (e: KeyboardEvent) => (zoomKey(e), keyTurn(e));
     // Two-finger sideways swipe: one page per gesture, then wait for the gesture to finish.
-    let acc = 0;
-    let lockedUntil = 0;
-    let idle = 0;
-    const swipe = (e: WheelEvent) => {
-      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-      e.preventDefault();
-      clearTimeout(idle);
-      idle = window.setTimeout(() => (acc = 0), 180);
-      const now = performance.now();
-      if (now < lockedUntil) return void (lockedUntil = now + 180);
-      acc += e.deltaX;
-      if (Math.abs(acc) < 50) return;
-      turn(acc > 0 ? 1 : -1);
-      acc = 0;
-      lockedUntil = now + 450;
-    };
+    const swipe = wheelSwipe(turn);
     host.addEventListener("wheel", swipe, { passive: false });
     (async () => {
       const foliate = await import("foliate-js/view.js");
@@ -1153,7 +1139,6 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
 
     return () => {
       cancelled = true;
-      clearTimeout(idle);
       host.removeEventListener("wheel", swipe);
       viewRef.current?.close();
       viewRef.current?.remove();
