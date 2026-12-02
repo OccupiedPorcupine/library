@@ -8,6 +8,10 @@ APP_DIR="${LIBRARY_APP_DIR:-/opt/library}"
 SERVICE="${LIBRARY_SERVICE:-library}"
 IMAGE="${LIBRARY_IMAGE:-ghcr.io/occupiedporcupine/library}"
 HEALTH_TIMEOUT="${LIBRARY_HEALTH_TIMEOUT:-180}"
+POLL_INTERVAL="${LIBRARY_POLL_INTERVAL:-5}"
+# Remembers an image that failed its health check, so the timer does not redeploy it every run.
+STATE_DIR="${LIBRARY_STATE_DIR:-/var/lib/library-update}"
+BAD_FILE="$STATE_DIR/bad-image"
 
 log() { echo "library-update: $*"; }
 fail() { echo "library-update: DEPLOY FAILED: $*" >&2; }
@@ -40,7 +44,7 @@ wait_healthy() {
       healthy) return 0 ;;
       unhealthy) return 1 ;;
     esac
-    sleep 5
+    sleep "$POLL_INTERVAL"
   done
   return 1
 }
@@ -53,6 +57,18 @@ if [ "$new" = "$previous" ]; then
   exit 0
 fi
 
+# The registry's :latest is an image that already failed here: keep running the good one.
+if [ -f "$BAD_FILE" ] && [ "$new" = "$(cat "$BAD_FILE")" ]; then
+  if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
+    docker tag "$IMAGE:previous" "$IMAGE:latest"
+  fi
+  log "skipping known-bad image $new (delete $BAD_FILE and run 'systemctl start library-update' to retry)"
+  exit 0
+fi
+
+# A different image than the one that failed: forget the old failure before deploying.
+rm -f "$BAD_FILE"
+
 # Once :latest moves, the old image would be untagged and pruned. Keep it as :previous.
 if [ -n "$previous" ]; then
   docker tag "$previous" "$IMAGE:previous"
@@ -63,12 +79,14 @@ docker compose up -d
 
 if wait_healthy; then
   log "deployed $new"
-  # Everything except :latest and :previous is now untagged, so a dangling prune keeps exactly those two.
+  # Only untagged images are pruned; :latest and :previous stay tagged, so both are kept.
   docker image prune -f >/dev/null 2>&1 || true
   exit 0
 fi
 
 fail "$new did not become healthy within ${HEALTH_TIMEOUT}s (status: $(health))"
+mkdir -p "$STATE_DIR"
+printf '%s\n' "$new" > "$BAD_FILE"
 if [ -z "$previous" ]; then
   fail "no previous image to roll back to; check: docker compose logs $SERVICE"
   exit 1
