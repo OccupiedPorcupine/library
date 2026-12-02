@@ -3239,6 +3239,7 @@ button.toc__row:focus-visible .toc__go {
 .urow.is-failed .urow__meter,
 .urow.is-cancelled .urow__meter {
   display: none;
+}
 .reader__fit .reader__fit-toggle {
   display: flex;
   justify-content: space-between;
