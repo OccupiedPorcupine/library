@@ -8,6 +8,8 @@ export interface BookRow {
   id: string;
   title: string;
   author: string | null;
+  /** 1 when Google Books answered 429 and the book should be looked up again later. */
+  google_retry: number;
   format: Format;
   file_key: string;
   file_name: string;
@@ -138,6 +140,8 @@ const MIGRATIONS: string[] = [
   ALTER TABLE books ADD COLUMN progress_updated_at TEXT;
   ALTER TABLE books ADD COLUMN progress_device TEXT;
   `,
+  // Books whose Google Books lookup was rate limited (HTTP 429), to retry later (#49).
+  `ALTER TABLE books ADD COLUMN google_retry INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function openDb(file: string) {
