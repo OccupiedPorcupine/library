@@ -2753,3 +2753,92 @@ button.toc__row:focus-visible .toc__go {
 .continue .meter {
   width: 100%;
 }
+
+/* Search in this book (#12). */
+.reader__search {
+  position: absolute;
+  top: calc(60px + env(safe-area-inset-top));
+  right: 12px;
+  z-index: 3;
+  display: grid;
+  gap: 8px;
+  width: min(400px, calc(100vw - 24px));
+  max-height: calc(100dvh - 140px);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  padding: 12px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--hairline);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-3), var(--highlight-top);
+  animation: pop var(--med) var(--ease);
+}
+.reader__search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.reader__search-box input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.reader__search-clear {
+  border: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.reader__search-status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+.reader__search-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+.reader__search-where {
+  display: block;
+  padding: 8px 8px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.reader__search-list button {
+  display: block;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.reader__search-list button:hover {
+  background: var(--hairline);
+}
+.reader__search-list mark {
+  background: rgba(255, 183, 30, 0.45);
+  color: var(--ink);
+  border-radius: 2px;
+}
