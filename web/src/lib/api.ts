@@ -16,6 +16,8 @@ export interface Book {
   pageCount?: number | null;
   /** Set while the file is still moving (uploading now; downloading for offline later): 0 to 1. */
   transfer?: number;
+  /** Tag names; set on books from the library overview. */
+  tags?: string[];
 }
 
 export interface TocEntry {
@@ -48,6 +50,7 @@ export interface BookDetail extends Book {
   metaCheckedAt: string | null;
   lookupPending: boolean;
   shelfIds: string[];
+  tags: string[];
 }
 
 export type MetadataPatch = Partial<
@@ -73,6 +76,8 @@ export interface ShelfSuggestion {
 
 export interface LibraryOverview {
   shelves: Shelf[];
+  /** Computed, read-only shelves: "Currently reading" and "Recently added". */
+  virtualShelves: Shelf[];
   unshelved: Book[];
   /** New shelves the AI suggests, waiting for you to accept or dismiss. */
   suggestions: ShelfSuggestion[];
@@ -154,11 +159,28 @@ export const api = {
   },
 
   /** Move books to a shelf (from one shelf, or none for an add). `to: null` takes them off `from`. */
-  moveBooks: (bookIds: string[], to: string | null, from?: string | null) =>
+  moveBooks: (bookIds: string[], to: string | null, from?: string | null, position?: number) =>
     fetch("/api/books/move", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ bookIds, to, from: from ?? null }),
+      body: JSON.stringify({ bookIds, to, from: from ?? null, position }),
+    }).then((r) => json<{ ok: true }>(r)),
+
+  tags: () => fetch("/api/tags").then((r) => json<{ id: string; name: string; count: number }[]>(r)),
+  addTag: (id: string, name: string) =>
+    fetch(`/api/books/${id}/tags`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    }).then((r) => json<{ tags: string[] }>(r)),
+  removeTag: (id: string, name: string) =>
+    fetch(`/api/books/${id}/tags/${encodeURIComponent(name)}`, { method: "DELETE" }).then((r) => json<{ tags: string[] }>(r)),
+  /** Adds and/or removes tags on many books at once. */
+  bulkTags: (bookIds: string[], add: string[], remove: string[] = []) =>
+    fetch("/api/books/tags", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ bookIds, add, remove }),
     }).then((r) => json<{ ok: true }>(r)),
 
   setBookShelves: (id: string, shelfIds: string[]) =>

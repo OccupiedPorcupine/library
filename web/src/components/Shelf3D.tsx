@@ -16,6 +16,10 @@ interface Props {
   onRead: (book: Book) => void;
   /** A book picked up off this shelf was dropped on another one. */
   onMove?: (drop: BookDrop) => void;
+  /** Selection mode: clicking a book toggles it instead of opening it. */
+  selecting?: boolean;
+  selected?: ReadonlySet<string>;
+  onToggle?: (book: Book) => void;
 }
 
 const GAP = 3;
@@ -41,7 +45,7 @@ const mod = (a: number, m: number) => ((a % m) + m) % m;
  * writes transforms straight to the DOM; React only re-renders when the focused
  * book changes. Only books near the viewport are mounted.
  */
-export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove }: Props) {
+export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, selecting, selected, onToggle }: Props) {
   const stageRef = useRef<HTMLDivElement>(null);
   const booksRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1000, h: 300 });
@@ -221,7 +225,8 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove }: P
     d.axis = "book";
     clearTimeout(d.timer);
     goTo(target.current);
-    startBookDrag(d.book, id, { x, y }, onMove);
+    // Dropped back on this shelf: put the book where the front-facing one is.
+    startBookDrag(d.book, id, { x, y }, (drop) => onMove(drop.to === drop.from ? { ...drop, at: mod(target.current, n) } : drop));
     return true;
   };
   const onPointerDown = (e: PointerEvent) => {
@@ -298,7 +303,10 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove }: P
     const i = el ? Number(el.dataset.i) : NaN;
     if (Number.isNaN(i)) return;
     const b = books[mod(i, n)]!;
-    if (i === target.current && Math.abs(pos.current - i) < 0.05) b.transfer === undefined && open(b);
+    if (selecting && onToggle) {
+      if (b.transfer === undefined) onToggle(b);
+      goTo(i);
+    } else if (i === target.current && Math.abs(pos.current - i) < 0.05) b.transfer === undefined && open(b);
     else goTo(i);
   };
 
@@ -409,7 +417,8 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove }: P
           {n > 0 &&
             Array.from({ length: to - from + 1 }, (_, k) => {
               const i = from + k;
-              return <BookTape key={i} book={books[mod(i, n)]!} index={i} geo={geo[mod(i, n)]!} />;
+              const b = books[mod(i, n)]!;
+              return <BookTape key={i} book={b} index={i} geo={geo[mod(i, n)]!} selected={!!selected?.has(b.id)} />;
             })}
         </div>
       </div>
@@ -430,7 +439,16 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove }: P
             <button type="button" className="round-btn" onClick={() => goTo(target.current - 1)} disabled={!loop && focus <= 0} aria-label="Previous book">
               <Arrow dir="left" />
             </button>
-            {moving ? (
+            {selecting && onToggle && !moving ? (
+              <button
+                type="button"
+                className={selected?.has(current.id) ? "btn btn--primary" : "btn"}
+                aria-pressed={!!selected?.has(current.id)}
+                onClick={() => onToggle(current)}
+              >
+                {selected?.has(current.id) ? "Selected" : "Select this book"}
+              </button>
+            ) : moving ? (
               <span className="btn btn--primary is-disabled" aria-disabled>
                 Read
               </span>
