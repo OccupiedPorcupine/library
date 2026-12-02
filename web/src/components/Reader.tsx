@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { FoliateView } from "foliate-js/view.js";
 import { api, type BookDetail, type TocEntry } from "../lib/api";
-import { type PinchHandlers, watchPinch } from "../lib/pinch";
+import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
 import { drawPdfMarks, textLayer, watchPdfSelection } from "../lib/pdfMarks";
@@ -42,9 +42,26 @@ const store = {
   },
 };
 
-/** Text size for reflowable books (kept across books), or page zoom for PDFs (per visit). */
+/** Text size for reflowable books (kept across books), or page zoom for PDFs and comics (kept per book, #43). */
 const TEXT_KEY = "reader:text-size";
-const zoomLimits = (format: string) => (format === "pdf" ? { min: 1, max: 4, step: 0.25 } : { min: 0.7, max: 2, step: 0.1 });
+const zoomStoreKey = (id: string) => `reader:zoom:${id}`;
+const pageZoom = (format: string) => format === "pdf" || format === "cbz";
+const zoomLimits = (format: string) =>
+  format === "pdf" ? { min: 0.4, max: 4, step: 0.25 } : format === "cbz" ? { min: 1, max: 4, step: 0.25 } : { min: 0.7, max: 2, step: 0.1 };
+const savedZoom = (b: BookDetail) => {
+  if (!pageZoom(b.format)) return savedTextSize();
+  const { min, max } = zoomLimits(b.format);
+  try {
+    const z = Number(localStorage.getItem(zoomStoreKey(b.id)));
+    return z >= min && z <= max ? z : 1;
+  } catch {
+    return 1;
+  }
+};
+
+/** How the reader bar's Fit menu sizes a page: the width of the reader, the whole page, or 100%. */
+export type FitMode = "width" | "page" | "actual";
+const FIT_LABEL: Record<FitMode, string> = { width: "Fit width", page: "Fit page", actual: "Actual size" };
 const savedTextSize = () => {
   try {
     return Number(localStorage.getItem(TEXT_KEY)) || 1;
@@ -157,28 +174,60 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const [zoom, setZoomState] = useState(1);
   const [preview, setPreview] = useState<number | null>(null);
   const [zoomNote, setZoomNote] = useState(false);
+  const [fitOpen, setFitOpen] = useState(false);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
-  useEffect(() => {
-    if (book) setZoomState(book.format === "pdf" ? 1 : savedTextSize());
-  }, [book]);
-  const clampZoom = useCallback((z: number) => Math.min(lim.max, Math.max(lim.min, Math.round(z / 0.05) * 0.05)), [lim.max, lim.min]);
+  // Where the last pinch or wheel zoom happened, for the engine to keep under the finger. Cleared by
+  // the engine once used, and by anything that zooms without a point (buttons, keys, Fit).
+  const originRef = useRef<Point | null>(null);
+  // The engine says what zoom a Fit option means for the page on screen.
+  const fitRef = useRef<(mode: FitMode) => number | null>(() => null);
+  const clampZoom = useCallback(
+    (z: number, exact = false) => Math.min(lim.max, Math.max(lim.min, exact ? z : Math.round(z / 0.05) * 0.05)),
+    [lim.max, lim.min],
+  );
   const setZoom = useCallback(
-    (z: number) => {
-      const next = clampZoom(z);
+    (z: number, at?: Point, exact = false) => {
+      const next = clampZoom(z, exact);
+      originRef.current = at ?? null;
       setZoomState(next);
       setPreview(null);
       setZoomNote(true);
-      if (format && format !== "pdf") {
+      setFitOpen(false);
+      if (format) {
         try {
-          localStorage.setItem(TEXT_KEY, String(next));
+          localStorage.setItem(pageZoom(format) ? zoomStoreKey(bookId) : TEXT_KEY, String(next));
         } catch {
           /* private mode */
         }
       }
     },
-    [clampZoom, format],
+    [clampZoom, format, bookId],
   );
+  const fit = (mode: FitMode) => {
+    const z = fitRef.current(mode);
+    if (z) setZoom(z, undefined, true);
+    setFitOpen(false);
+  };
+  // Cmd/Ctrl + = / - / 0 zoom instead of the browser's page zoom, which would break the layout.
+  const zoomKey = useCallback(
+    (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea")) return;
+      const step = zoomLimits(format).step;
+      if (e.key === "=" || e.key === "+") setZoom(zoomRef.current + step);
+      else if (e.key === "-" || e.key === "_") setZoom(zoomRef.current - step);
+      else if (e.key === "0") setZoom(1);
+      else return;
+      e.preventDefault();
+    },
+    [format, setZoom],
+  );
+  useEffect(() => {
+    if (!READABLE.has(format)) return;
+    document.addEventListener("keydown", zoomKey);
+    return () => document.removeEventListener("keydown", zoomKey);
+  }, [format, zoomKey]);
   useEffect(() => {
     if (!zoomNote) return;
     const t = setTimeout(() => setZoomNote(false), 1200);
@@ -186,8 +235,11 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   }, [zoomNote, zoom]);
   const pinch = useCallback<() => PinchHandlers>(
     () => ({
-      onChange: (s) => setPreview(s === 1 ? null : clampZoom(zoomRef.current * s)),
-      onEnd: (s) => setZoom(zoomRef.current * s),
+      onChange: (s, at) => {
+        originRef.current = at ?? null;
+        setPreview(s === 1 ? null : clampZoom(zoomRef.current * s));
+      },
+      onEnd: (s, at) => setZoom(zoomRef.current * s, at),
     }),
     [clampZoom, setZoom],
   );
@@ -201,7 +253,10 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   useEffect(() => {
     api
       .book(bookId)
-      .then(setBook)
+      .then((b) => {
+        setZoomState(savedZoom(b));
+        setBook(b);
+      })
       .catch((e: Error) => setError(e.message));
   }, [bookId]);
 
@@ -256,25 +311,30 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
           <span className="reader__where">{where.label ?? (book?.author || " ")}</span>
         </div>
         {book && READABLE.has(book.format) && (
-          <div className="reader__zoom" role="group" aria-label={book.format === "pdf" ? "Zoom" : "Text size"}>
+          <div className="reader__zoom" role="group" aria-label={pageZoom(book.format) ? "Zoom" : "Text size"}>
             <button
               type="button"
               className="icon-btn"
               onClick={() => setZoom(zoom - lim.step)}
               disabled={zoom <= lim.min}
-              aria-label={book.format === "pdf" ? "Zoom out" : "Smaller text"}
+              aria-label={pageZoom(book.format) ? "Zoom out" : "Smaller text"}
             >
-              {book.format === "pdf" ? "−" : <span className="reader__a reader__a--small">A</span>}
+              {pageZoom(book.format) ? "−" : <span className="reader__a reader__a--small">A</span>}
             </button>
             <button
               type="button"
               className="icon-btn"
               onClick={() => setZoom(zoom + lim.step)}
               disabled={zoom >= lim.max}
-              aria-label={book.format === "pdf" ? "Zoom in" : "Larger text"}
+              aria-label={pageZoom(book.format) ? "Zoom in" : "Larger text"}
             >
-              {book.format === "pdf" ? "+" : <span className="reader__a">A</span>}
+              {pageZoom(book.format) ? "+" : <span className="reader__a">A</span>}
             </button>
+            {pageZoom(book.format) && (
+              <button type="button" className="icon-btn reader__fit-btn" onClick={() => setFitOpen((o) => !o)} aria-haspopup="menu" aria-expanded={fitOpen} aria-label="Fit options" title="Fit options (Cmd/Ctrl + 0 resets)">
+                Fit
+              </button>
+            )}
           </div>
         )}
         {book && READABLE.has(book.format) && (
@@ -308,13 +368,23 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         )}
       </header>
 
+      {fitOpen && book && pageZoom(book.format) && (
+        <div className="reader__fit" role="menu" aria-label="Fit options">
+          {(Object.keys(FIT_LABEL) as FitMode[]).map((m) => (
+            <button key={m} type="button" role="menuitem" onClick={() => fit(m)}>
+              {FIT_LABEL[m]}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="reader__stage">
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
-          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <FoliateViewer book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} zoomKey={zoomKey} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {bookmarkHere && <span className="reader__ribbon" aria-hidden />}
         {marks.error && (
@@ -324,7 +394,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         )}
         {(preview !== null || zoomNote) && (
           <div className="reader__zoom-note" aria-live="polite">
-            {book?.format === "pdf" ? "Zoom" : "Text"} {Math.round((preview ?? zoom) * 100)}%
+            {book && pageZoom(book.format) ? "Zoom" : "Text"} {Math.round((preview ?? zoom) * 100)}%
           </div>
         )}
         {book && !READABLE.has(book.format) && (
@@ -404,6 +474,12 @@ interface EngineProps {
   preview: number | null;
   /** Pinch handling for content the reader's own listeners can't see (the book's frames). */
   pinch: () => PinchHandlers;
+  /** The engine fills this in: what zoom each Fit option means for the page on screen (#43). */
+  fitRef: React.MutableRefObject<(mode: FitMode) => number | null>;
+  /** Where the last zoom happened (client coordinates); the engine keeps that spot in place, then clears it. */
+  originRef: React.MutableRefObject<Point | null>;
+  /** Cmd/Ctrl + = - 0, for keys pressed inside the book's own frames. */
+  zoomKey: (e: KeyboardEvent) => void;
   /** Highlights to draw, and where to report selections and taps on highlights (#48). */
   marks: React.MutableRefObject<MarksBridge>;
   markList: Annotation[];
@@ -432,7 +508,7 @@ function bookCss(dark: boolean, size = 1) {
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, marks, markList, clearSel }: EngineProps) {
+function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, zoomKey, marks, markList, clearSel }: EngineProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
   const marksLayer = useRef<ReturnType<typeof attachFoliateMarks> | null>(null);
@@ -448,6 +524,57 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, mar
     viewRef.current?.renderer?.setStyles?.(bookCss(isDark(), zoom));
   }, [zoom]);
 
+  // Comics (fixed layout) zoom through the renderer's own `zoom` attribute. 1 means "fit the page";
+  // anything else is that many times the fit-page scale, which is read back off the page frame (#43).
+  const pageDocs = useRef<Document[]>([]);
+  const fixedRenderer = () => {
+    const r = viewRef.current?.renderer;
+    return r && !r.setStyles ? r : null;
+  };
+  const frameScale = () => {
+    for (const d of pageDocs.current) {
+      const f = d.defaultView?.frameElement as HTMLElement | null | undefined;
+      if (f?.isConnected && f.offsetWidth) return f.getBoundingClientRect().width / f.offsetWidth;
+    }
+    return null;
+  };
+  /** The renderer's scale in a given mode, or null before a page is up. Leaves that mode set. */
+  const scaleIn = (r: NonNullable<ReturnType<typeof fixedRenderer>>, zoomAttr: string) => {
+    r.setAttribute("zoom", zoomAttr);
+    return frameScale();
+  };
+  const applyZoom = (z: number) => {
+    const r = fixedRenderer();
+    if (!r) return;
+    const host = r as unknown as HTMLElement;
+    const rect = host.getBoundingClientRect();
+    const o = originRef.current;
+    originRef.current = null;
+    const x = o ? o.x - rect.left : host.clientWidth / 2;
+    const y = o ? o.y - rect.top : host.clientHeight / 2;
+    const fx = (host.scrollLeft + x) / (host.scrollWidth || 1);
+    const fy = (host.scrollTop + y) / (host.scrollHeight || 1);
+    const base = scaleIn(r, "fit-page");
+    if (z !== 1 && base) r.setAttribute("zoom", String(base * z));
+    // Zoomed pages can be wider than the screen: let them scroll to their left edge too, not centre-clip.
+    host.style.justifyContent = z > 1 ? "safe center" : "";
+    if (z > 1) {
+      host.scrollLeft = fx * host.scrollWidth - x;
+      host.scrollTop = fy * host.scrollHeight - y;
+    }
+  };
+  const applyZoomRef = useRef(applyZoom);
+  applyZoomRef.current = applyZoom;
+  useEffect(() => applyZoomRef.current(zoom), [zoom]);
+  fitRef.current = (mode) => {
+    const r = fixedRenderer();
+    if (!r) return null;
+    const page = scaleIn(r, "fit-page");
+    const target = mode === "width" ? scaleIn(r, "fit-width") : mode === "actual" ? 1 : page;
+    r.setAttribute("zoom", zoom === 1 || !page ? "fit-page" : String(page * zoom));
+    return page && target ? target / page : null;
+  };
+
   const turn = useCallback((side: -1 | 1) => {
     const view = viewRef.current;
     if (!view) return;
@@ -458,7 +585,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, mar
   useEffect(() => {
     let cancelled = false;
     const host = hostRef.current!;
-    const pageKeys = (e: KeyboardEvent) => keyTurn(e);
+    const pageKeys = (e: KeyboardEvent) => (zoomKey(e), keyTurn(e));
     // Two-finger sideways swipe: one page per gesture, then wait for the gesture to finish.
     let acc = 0;
     let lockedUntil = 0;
@@ -517,7 +644,17 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, mar
         const doc = (e as CustomEvent<{ doc: Document }>).detail.doc;
         doc.addEventListener("keydown", pageKeys);
         doc.addEventListener("wheel", swipe, { passive: false });
-        watchPinch(doc, pinch());
+        // Pinch points are relative to the page frame; the reader wants them on screen.
+        const frame = doc.defaultView?.frameElement as HTMLElement | null | undefined;
+        const onScreen = (at?: Point) => {
+          if (!at || !frame) return at;
+          const r = frame.getBoundingClientRect();
+          const k = r.width / (frame.offsetWidth || 1);
+          return { x: r.left + at.x * k, y: r.top + at.y * k };
+        };
+        const h = pinch();
+        watchPinch(doc, { onChange: (s, at) => h.onChange(s, onScreen(at)), onEnd: (s, at) => h.onEnd(s, onScreen(at)) });
+        pageDocs.current = [...pageDocs.current.filter((d) => d.defaultView?.frameElement?.isConnected), doc];
       });
       await view.open(file);
       // Slide between pages, following a finger on touch screens (foliate's "animated" mode).
@@ -531,6 +668,8 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, mar
       // A saved spot can stop fitting (e.g. a book repacked from comic to EPUB): start over then.
       if (start) await view.init({ lastLocation: start }).catch(() => view.init({ showTextStart: true }));
       else await view.init({ showTextStart: true });
+      // Comics open at the zoom remembered for this book.
+      if (zoomRef.current !== 1) applyZoomRef.current(zoomRef.current);
     })().catch((e: Error) => !cancelled && onError(e.message));
 
     const theme = matchMedia("(prefers-color-scheme: dark)");
@@ -576,8 +715,13 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, mar
 
 type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, marks, markList, clearSel }: EngineProps) {
+/** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
+const MAX_CANVAS_PIXELS = 16_000_000;
+
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, fitRef, originRef, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pagesRef = useRef<HTMLDivElement>(null);
+  const [pageW, setPageW] = useState(612);
   const [doc, setDoc] = useState<PdfDoc | null>(null);
   const [ratio, setRatio] = useState(1.414);
   const [width, setWidth] = useState(800);
@@ -598,6 +742,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, marks, 
       const first = await loaded.getPage(1);
       const vp = first.getViewport({ scale: 1 });
       setRatio(vp.height / vp.width);
+      setPageW(vp.width);
       setDoc(loaded);
     })().catch((e: Error) => !cancelled && onError(e.message));
     return () => {
@@ -617,11 +762,45 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, marks, 
   }, []);
   const [fit, setFit] = useState(800);
   useEffect(() => setWidth(Math.round(fit * zoom)), [fit, zoom]);
-  // Zooming keeps the middle of the page in the middle of the screen.
+
+  // Fit options: the zoom at which a page is as wide as the reader, wholly in view, or 100% (96 dpi).
+  fitRef.current = (mode) => {
+    const el = scrollRef.current;
+    if (!el || !fit) return null;
+    const availW = el.clientWidth - 32;
+    const availH = el.clientHeight - 72;
+    const w = mode === "width" ? availW : mode === "page" ? Math.min(availW, availH / ratio) : (pageW * 96) / 72;
+    return w > 0 ? w / fit : null;
+  };
+
+  // Zooming keeps the spot under the pinch / pointer (or the middle of the screen) where it was, so
+  // the reader doesn't lose their place. Positions are tracked as a fraction of the page column, so
+  // it holds whatever the new width is, and for window resizes too.
+  const spot = useRef<{ left: number; top: number; w: number; h: number; sl: number; st: number } | null>(null);
+  const snapshot = useCallback(() => {
+    const el = scrollRef.current;
+    const pages = pagesRef.current;
+    if (!el || !pages) return;
+    spot.current = { left: pages.offsetLeft, top: pages.offsetTop, w: pages.offsetWidth, h: pages.offsetHeight, sl: el.scrollLeft, st: el.scrollTop };
+  }, []);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
-  }, [width]);
+    const pages = pagesRef.current;
+    const prev = spot.current;
+    if (!el || !pages || !doc) return;
+    if (prev && prev.w > 0 && prev.h > 0) {
+      const rect = el.getBoundingClientRect();
+      const o = originRef.current;
+      const x = o ? o.x - rect.left : el.clientWidth / 2;
+      const y = o ? o.y - rect.top : el.clientHeight / 2;
+      const fx = Math.min(1, Math.max(0, (prev.sl + x - prev.left) / prev.w));
+      const fy = Math.min(1, Math.max(0, (prev.st + y - prev.top) / prev.h));
+      el.scrollLeft = pages.offsetLeft + fx * pages.offsetWidth - x;
+      el.scrollTop = pages.offsetTop + fy * pages.offsetHeight - y;
+    }
+    originRef.current = null;
+    snapshot();
+  }, [width, doc, originRef, snapshot]);
 
   const goToPage = useCallback((p: number, smooth = true) => {
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-page="${p}"]`);
@@ -632,10 +811,11 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, marks, 
     goRef.current = (t) => ((anchor.current = Number(t)), goToPage(Number(t)));
   }, [goRef, goToPage]);
 
-  // Keep the anchor page in view whenever page sizes change, including the first layout.
+  // Open on the saved page. Later size changes keep their place through the spot tracking above.
   useLayoutEffect(() => {
     if (doc && anchor.current > 1) goToPage(Math.min(anchor.current, doc.numPages), false);
-  }, [doc, width, goToPage]);
+    snapshot();
+  }, [doc, goToPage, snapshot]);
 
   // Render pages near the viewport; drop canvases far away to keep memory flat on long PDFs.
   useEffect(() => {
@@ -654,7 +834,10 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, marks, 
             void doc.getPage(n).then((page) => {
               if (!map.has(n)) return;
               const dpr = Math.min(2, devicePixelRatio || 1);
-              const vp = page.getViewport({ scale: (width / page.getViewport({ scale: 1 }).width) * dpr });
+              const base = width / page.getViewport({ scale: 1 }).width;
+              let vp = page.getViewport({ scale: base * dpr });
+              // Re-drawn at the new zoom (not a stretched bitmap), within what a canvas can hold.
+              if (vp.width * vp.height > MAX_CANVAS_PIXELS) vp = page.getViewport({ scale: base * dpr * Math.sqrt(MAX_CANVAS_PIXELS / (vp.width * vp.height)) });
               const canvas = document.createElement("canvas");
               canvas.width = Math.floor(vp.width);
               canvas.height = Math.floor(vp.height);
@@ -719,6 +902,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, marks, 
           page = Number(s.dataset.page);
         }
         anchor.current = page;
+        snapshot();
         const label = [...book.toc].reverse().find((t) => t.page != null && t.page <= page)?.title;
         onReport(doc.numPages > 1 ? (page - 1) / (doc.numPages - 1) : 1, String(page), label ? `${label} · p. ${page}` : `Page ${page} of ${doc.numPages}`);
       });
@@ -726,13 +910,26 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, marks, 
     root.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
     return () => (root.removeEventListener("scroll", onScroll), cancelAnimationFrame(raf));
-  }, [doc, book.toc, onReport]);
+  }, [doc, book.toc, onReport, snapshot]);
+
+  // While pinching, the pages scale around the fingers (relative to the page column).
+  const previewOrigin = (): string => {
+    const el = scrollRef.current;
+    const pages = pagesRef.current;
+    if (!el || !pages) return "50% 0";
+    const rect = el.getBoundingClientRect();
+    const o = originRef.current;
+    const x = o ? o.x - rect.left : el.clientWidth / 2;
+    const y = o ? o.y - rect.top : el.clientHeight / 2;
+    return `${el.scrollLeft + x - pages.offsetLeft}px ${el.scrollTop + y - pages.offsetTop}px`;
+  };
 
   return (
     <div className="reader__scroll" ref={scrollRef}>
       <div
         className="pdf-pages"
-        style={preview !== null ? { transform: `scale(${preview / zoom})`, transformOrigin: `50% ${scrollRef.current ? scrollRef.current.scrollTop + scrollRef.current.clientHeight / 2 : 0}px` } : undefined}
+        ref={pagesRef}
+        style={preview !== null ? { transform: `scale(${preview / zoom})`, transformOrigin: previewOrigin() } : undefined}
       >
         {doc &&
           Array.from({ length: doc.numPages }, (_, i) => (
