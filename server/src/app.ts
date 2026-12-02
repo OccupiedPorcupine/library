@@ -14,6 +14,7 @@ import { fileEtag, HttpError, Library, type MetadataPatch } from "./library.js";
 import { createStorage, type Storage } from "./storage/index.js";
 import { BookJobs } from "./jobs.js";
 import { BOOK_STEPS } from "./jobSteps.js";
+import { registerLabelRoutes } from "./pageLabels.js";
 
 export async function buildApp(
   config: Config,
@@ -64,6 +65,7 @@ export async function buildApp(
   registerAnnotationRoutes(app, db);
   registerTagRoutes(app, db);
   registerSearchRoutes(app, db);
+  registerLabelRoutes(app, db);
 
   app.post("/api/library/scan", async () => library.scan());
 
