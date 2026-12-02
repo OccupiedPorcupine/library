@@ -3,12 +3,13 @@ import type { FoliateView } from "foliate-js/view.js";
 import { api, type BookDetail, type TocEntry } from "../lib/api";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
+import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
 import { drawPdfMarks, textLayer, watchPdfSelection } from "../lib/pdfMarks";
 import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SelectionMenu } from "./Marks";
 
 /** Formats the in-app reader can open. Anything else opens as a raw file. */
-export const READABLE = new Set(["epub", "mobi", "azw3", "fb2", "cbz", "pdf"]);
+export const READABLE = new Set(["epub", "mobi", "azw3", "fb2", "cbz", "pdf", "txt", "md"]);
 
 /** Where a contents entry points: an href inside the book, or a page number for PDFs. */
 export function tocTarget(format: string, t: TocEntry): string | null {
@@ -619,8 +620,13 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       await import("foliate-js/view.js");
       const res = await fetch(api.fileUrl(book.id));
       if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      // TXT and Markdown are turned into a book foliate can open (#5); the rest it reads itself.
       // foliate-js tells formats apart by file name and type, so give it both.
-      const file = new File([await res.blob()], book.fileName, { type: MIME[book.format] ?? "" });
+      const blob = await res.blob();
+      const file: File | TextBook =
+        book.format === "txt" || book.format === "md"
+          ? await (await import("../lib/textBook")).makeTextBook(await blob.text(), book.format, book.title)
+          : new File([blob], book.fileName, { type: MIME[book.format] ?? "" });
       if (cancelled) return;
       const view = document.createElement("foliate-view") as FoliateView;
       view.className = "reader__foliate";
