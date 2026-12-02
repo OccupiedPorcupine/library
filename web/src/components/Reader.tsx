@@ -427,6 +427,9 @@ function bookCss(dark: boolean, size = 1) {
     body { font-size: ${(1.08 * size).toFixed(3)}em; line-height: 1.6; }
     a:link, a:visited { color: ${dark ? "#e0b46a" : "#1d2b44"} !important; }
     img, svg { ${dark ? "filter: brightness(.9);" : ""} }
+    /* iOS: no system callout (Copy · Look Up · …) over the selection, so it can't collide with our toolbar (#53). */
+    html, body, * { -webkit-touch-callout: none; }
+    body { -webkit-user-select: text; user-select: text; }
   `;
 }
 
