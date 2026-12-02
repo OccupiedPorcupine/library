@@ -1,3 +1,4 @@
+import { ContinueReading } from "./components/ContinueReading";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { BookPanel } from "./components/BookPanel";
 import { ChatDock } from "./components/ChatDock";
@@ -285,6 +286,7 @@ export function App() {
         {data && (total > 0 || pending.length > 0) && (
           <>
             <ShelfSuggestions suggestions={data.suggestions ?? []} books={booksById} onChanged={load} onToast={setToast} />
+            {!query.trim() && <ContinueReading books={[...data.shelves.flatMap((s) => s.books), ...data.unshelved]} onRead={(b) => openReader(b.id)} />}
             <ShelfTabs
               shelves={shelves.map((s) => ({ id: s.id, name: s.name, count: s.books.length }))}
               onCreate={(name) =>
