@@ -5,6 +5,10 @@ declare module "foliate-js/view.js" {
     addAnnotation(a: { value: string }): Promise<unknown>;
     deleteAnnotation(a: { value: string }): Promise<unknown>;
     deselect(): void;
+    search(opts: { query: string; index?: number }): AsyncGenerator<
+      "done" | { progress: number } | { label?: string; subitems: { cfi: string; excerpt: { pre: string; match: string; post: string } }[] }
+    >;
+    clearSearch(): void;
   }
 }
 
