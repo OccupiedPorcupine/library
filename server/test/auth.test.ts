@@ -126,6 +126,35 @@ async function setupWithDb() {
   return { app: built.app, db: built.db, cookie: cookieOf(res) };
 }
 
+test("a spoofed X-Forwarded-For prefix does not reset the lockout; TRUST_PROXY parses", async () => {
+  const { app } = await setup();
+  try {
+    const bad = { ...TEST_USER, password: "not the password" };
+    // The proxy in front appends the real client (10.9.9.9); the client sends a different first entry each time.
+    const post = (n: number, password = bad.password) =>
+      app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { ...TEST_USER, password },
+        headers: { "x-forwarded-for": `1.2.3.${n}, 10.9.9.9` },
+      });
+    for (let i = 0; i < 5; i++) assert.equal((await post(i)).statusCode, 401);
+    assert.equal((await post(99)).statusCode, 429);
+    assert.equal((await post(100, TEST_USER.password)).statusCode, 429);
+  } finally {
+    await app.close();
+  }
+  const { parseTrustProxy } = await import("../src/config.js");
+  const one = parseTrustProxy("1") as (a: string, hop: number) => boolean;
+  assert.deepEqual([one("x", 0), one("x", 1)], [true, false]);
+  const two = parseTrustProxy("2") as (a: string, hop: number) => boolean;
+  assert.deepEqual([two("x", 1), two("x", 2)], [true, false]);
+  assert.equal(parseTrustProxy("0"), false);
+  assert.equal(parseTrustProxy("false"), false);
+  assert.equal(typeof parseTrustProxy("true"), "function");
+  assert.deepEqual(parseTrustProxy("10.0.0.0/8, 192.168.1.5"), ["10.0.0.0/8", "192.168.1.5"]);
+});
+
 test("login failures are rate limited per IP", async () => {
   const { app, cookie } = await setup();
   try {

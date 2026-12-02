@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import JSZip from "jszip";
-import type { Config } from "../src/config.js";
+import { parseTrustProxy, type Config } from "../src/config.js";
 
 export function testConfig(): Config {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "library-test-"));
@@ -18,7 +18,7 @@ export function testConfig(): Config {
     googleBooksApiKey: undefined,
     openai: { apiKey: undefined, model: "test-model", baseUrl: "https://ai.test/v1" },
     aiAutoShelve: true,
-    trustProxy: true,
+    trustProxy: parseTrustProxy("1"),
     auth: { maxLoginFailures: 5, loginWindowMs: 15 * 60_000, sessionDays: 180 },
     maxUploadBytes: 50 * 1024 * 1024,
     storage: { driver: "local", localPath: path.join(dir, "books"), s3: {} as Config["storage"]["s3"] },

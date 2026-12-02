@@ -9,6 +9,25 @@ function env(name: string, fallback?: string): string {
   return v;
 }
 
+/**
+ * How many proxies sit in front of the app: a number of hops (1 = only the proxy directly in front,
+ * which appends the real client IP; anything the client put earlier in X-Forwarded-For is ignored),
+ * false/0 for none, or a comma-separated list of proxy IPs/CIDRs to trust.
+ */
+// Fastify turns a bare number into "trust nobody", so a hop count is spelled out as a function: trust the first n addresses in the chain (the socket peer, then X-Forwarded-For from the right).
+const hops = (n: number): TrustProxy => (n > 0 ? (_addr, hop) => hop < n : false);
+
+export type TrustProxy = false | string[] | ((addr: string, hop: number) => boolean);
+
+export function parseTrustProxy(v: string): TrustProxy {
+  const s = v.trim().toLowerCase();
+  if (s === "false" || s === "0" || s === "") return false;
+  // "true" used to mean "trust everything", which lets a client choose its own IP; treat it as one hop.
+  if (s === "true") return hops(1);
+  if (/^\d+$/.test(s)) return hops(Number(s));
+  return v.split(",").map((x) => x.trim()).filter(Boolean);
+}
+
 const dataDir = path.resolve(env("DATA_DIR", "./data"));
 
 export const config = {
@@ -31,7 +50,7 @@ export const config = {
   /** Let the AI put new books on existing shelves by itself (new shelves are only ever suggested). */
   aiAutoShelve: env("AI_AUTO_SHELVE", "true") === "true",
   /** Behind tailscale serve / cloudflared: believe X-Forwarded-For and X-Forwarded-Proto. */
-  trustProxy: env("TRUST_PROXY", "true") === "true",
+  trustProxy: parseTrustProxy(env("TRUST_PROXY", "1")),
   auth: {
     /** Login failures allowed per IP within the window before it is locked out. */
     maxLoginFailures: Number(env("LOGIN_MAX_FAILURES", "5")),
