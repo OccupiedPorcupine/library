@@ -3327,3 +3327,17 @@ button.toc__row:focus-visible .toc__go {
 .reader[data-reader-theme="black"] .thumbs--cbz img {
   filter: brightness(0.45);
 }
+
+/* Zoom (#67): we restore the scroll position ourselves, so the browser mustn't also adjust it. */
+.reader__scroll {
+  overflow-anchor: none;
+}
+/* Button and key zoom steps glide to their size; a pinch follows the fingers directly. */
+.pdf-pages[data-smooth] {
+  transition: transform 120ms ease-out;
+}
+/* Between a zoom and the sharp re-render the old canvas is stretched; its text layer is sized for
+   the old zoom, so it stays out of sight until the new one lands. */
+.pdf-page.is-stale .textLayer {
+  visibility: hidden;
+}
