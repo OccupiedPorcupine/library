@@ -119,16 +119,30 @@ export const api = {
   library: () => fetch("/api/library").then((r) => json<LibraryOverview>(r)),
 
   /** Uploads files in one request, reporting bytes sent as it goes (fetch can't report upload progress). */
-  upload: (files: File[], opts: { shelfId?: string; onProgress?: (loaded: number, total: number) => void } = {}) => {
+  upload: (
+    files: File[],
+    opts: {
+      shelfId?: string;
+      onProgress?: (loaded: number, total: number) => void;
+      /** All bytes are on their way; the server is now reading the book. */
+      onSent?: () => void;
+      /** Aborting cancels the request. */
+      signal?: AbortSignal;
+    } = {},
+  ) => {
     const form = new FormData();
     for (const f of files) form.append("file", f, f.name);
     const q = opts.shelfId ? `?shelf=${encodeURIComponent(opts.shelfId)}` : "";
-    type Result = { results: { file: string; error?: string; duplicate?: boolean }[] };
+    type Result = { results: { file: string; error?: string; duplicate?: boolean; book?: Book }[] };
     return new Promise<Result>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `/api/books${q}`);
       xhr.responseType = "json";
       xhr.upload.onprogress = (e) => e.lengthComputable && opts.onProgress?.(e.loaded, e.total);
+      xhr.upload.onload = () => opts.onSent?.();
+      xhr.onabort = () => reject(new DOMException("Cancelled", "AbortError"));
+      opts.signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+      if (opts.signal?.aborted) return reject(new DOMException("Cancelled", "AbortError"));
       xhr.onload = () => {
         if (xhr.status === 401) notifyUnauthorized("/api/books");
         const body = xhr.response as (Result & { error?: string }) | null;

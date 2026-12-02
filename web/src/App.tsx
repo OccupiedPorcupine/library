@@ -1,9 +1,11 @@
 import { ContinueReading } from "./components/ContinueReading";
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { uploads } from "./lib/uploads";
 import { NoteList, noteTarget } from "./components/NoteList";
 import type { NoteHit } from "./lib/api";
 
 const NotesPanel = lazy(() => import("./components/NotesPanel"));
+const UploadPanel = lazy(() => import("./components/UploadPanel"));
 const STATUSES = [
   ["unread", "Unread"],
   ["reading", "Reading"],
@@ -105,7 +107,28 @@ export function App() {
     setDetailId(null);
   }, []);
 
-  const [pending, setPending] = useState<Book[]>([]);
+  // Books still on their way show on the Unshelved shelf and build up from the bottom as bytes arrive.
+  const queue = useSyncExternalStore(uploads.subscribe, uploads.getSnapshot);
+  const [uploadPanel, setUploadPanel] = useState<"closed" | "open" | "min">("closed");
+  const pending = useMemo<Book[]>(
+    () =>
+      queue
+        .filter((u) => u.status === "uploading" || u.status === "processing")
+        .map((u) => ({
+          id: `uploading-${u.id}`,
+          title: u.file.name.replace(/\.[^.]+$/, ""),
+          author: null,
+          format: (u.file.name.split(".").pop() ?? "").toLowerCase(),
+          size: u.file.size,
+          coverUrl: null,
+          spineColor: PENDING_SPINES[u.id % PENDING_SPINES.length]!,
+          progress: 0,
+          finishedAt: null,
+          addedAt: new Date().toISOString(),
+          transfer: u.status === "processing" ? 1 : Math.min(1, u.loaded / (u.total || 1)),
+        })),
+    [queue],
+  );
 
   const load = useCallback(
     () =>
@@ -239,70 +262,28 @@ export function App() {
     [selected, load, data],
   );
 
-  const upload = useCallback(
-    async (files: File[], shelfId?: string) => {
-      if (!files.length) return;
-      // Each file gets a placeholder book that builds up from the bottom as its bytes arrive.
-      const stamp = Date.now();
-      const placeholders: Book[] = files.map((f, i) => ({
-        id: `uploading-${stamp}-${i}`,
-        title: f.name.replace(/\.[^.]+$/, ""),
-        author: null,
-        format: (f.name.split(".").pop() ?? "").toLowerCase(),
-        size: f.size,
-        coverUrl: null,
-        spineColor: PENDING_SPINES[(stamp + i) % PENDING_SPINES.length]!,
-        progress: 0,
-        finishedAt: null,
-        addedAt: new Date().toISOString(),
-        transfer: 0,
-      }));
-      setPending((p) => [...placeholders, ...p]);
-      requestAnimationFrame(() =>
-        document.getElementById(`shelf-${UNSHELVED}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      );
-      const setTransfer = (id: string, t: number) =>
-        setPending((p) => p.map((b) => (b.id === id ? { ...b, transfer: t } : b)));
-      const done = (id: string) => setPending((p) => p.filter((b) => b.id !== id));
-
-      // One request per file, two at a time: a single request for many books can pass the
-      // proxy's per-request size limit, and one bad file shouldn't sink the rest.
-      let added = 0;
-      let dup = 0;
-      const failed: string[] = [];
-      let next = 0;
-      const worker = async () => {
-        while (next < files.length) {
-          const i = next++;
-          const file = files[i]!;
-          const ph = placeholders[i]!;
-          try {
-            const { results } = await api.upload([file], {
-              shelfId,
-              onProgress: (loaded, total) => setTransfer(ph.id, Math.min(1, loaded / (total || 1))),
-            });
-            const r = results[0];
-            if (r?.error) failed.push(`${file.name}: ${r.error}`);
-            else if (r?.duplicate) dup++;
-            else added++;
-          } catch (e) {
-            failed.push(`${file.name}: ${(e as Error).message}`);
-          } finally {
-            done(ph.id);
-          }
-        }
-      };
-      await Promise.all([worker(), worker()]);
-      setToast(
-        [added && `Added ${added}`, dup && `${dup} already in library`, failed.length && `${failed.length} failed (${failed[0]})`]
-          .filter(Boolean)
-          .join(" · "),
-      );
-      await load();
-      // Covers, cleaned titles and AI shelving arrive in the background shortly after.
-      if (added) refreshSoon();
-    },
+  // Files go through the upload queue (lib/uploads.ts); the panel that shows it loads on first use.
+  const upload = useCallback((files: File[], shelfId?: string) => {
+    if (!files.length) return;
+    uploads.add(files, shelfId);
+    setUploadPanel("open");
+    requestAnimationFrame(() => document.getElementById(`shelf-${UNSHELVED}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, []);
+  // When the queue empties, show what arrived. Covers, cleaned titles and AI shelving follow in the background.
+  useEffect(
+    () =>
+      uploads.onIdle((added) => {
+        void load();
+        if (added) refreshSoon();
+      }),
     [load, refreshSoon],
+  );
+  const placeUploaded = useCallback(
+    async (bookIds: string[], shelfId: string) => {
+      await api.moveBooks(bookIds, shelfId, null);
+      await load();
+    },
+    [load],
   );
 
   // Drop files anywhere on the page.
@@ -482,6 +463,18 @@ export function App() {
           onChanged={load}
           onToast={setToast}
         />
+      )}
+      {uploadPanel !== "closed" && (
+        <Suspense fallback={null}>
+          <UploadPanel
+            minimised={uploadPanel === "min"}
+            onMinimise={(m) => setUploadPanel(m ? "min" : "open")}
+            onClose={() => setUploadPanel("closed")}
+            shelves={data?.shelves.map((s) => ({ id: s.id, name: s.name })) ?? []}
+            onPlace={placeUploaded}
+            onShow={() => document.getElementById(`shelf-${UNSHELVED}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          />
+        </Suspense>
       )}
       {notesOpen && (
         <Suspense fallback={null}>
