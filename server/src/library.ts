@@ -11,6 +11,7 @@ import { spineColorFromCover } from "./metadata/color.js";
 import { parseIsbn } from "./metadata/isbn.js";
 import { googleBooks, LookupError, type LookupQuery, openLibrary, type OnlineMeta, type OnlineOptions } from "./metadata/online.js";
 import type { Storage } from "./storage/index.js";
+import { tagsByBook, tagsOfBook } from "./tags.js";
 
 /** Cloth-binding colours for CSS-drawn spines (see docs/performance.md: spines need no images). */
 const SPINE_COLORS = ["#1f3354", "#7a2630", "#234a37", "#ece6d8", "#4f6b8a", "#2e3138", "#8a6a3b", "#5b4a6b"];
@@ -37,6 +38,8 @@ export interface BookDto {
   /** When the reading position was last saved, for "Continue reading" (null if never read). */
   progressUpdatedAt: string | null;
   addedAt: string;
+  /** Tag names (set in the library overview and the detail panel). */
+  tags?: string[];
 }
 
 /** Everything the detail panel shows. */
@@ -152,6 +155,9 @@ export interface LibraryOptions {
   googleRetryMs?: number;
 }
 
+/** "Recently added" covers this many days. */
+const RECENT_DAYS = 30;
+
 /** Pause between books in the background queue, to be polite to the free APIs. */
 const QUEUE_GAP_MS = 1500;
 
@@ -173,7 +179,7 @@ export class Library {
     );
     const b = this.getBook(id);
     const pending = (!!this.opts.online && !b.meta_checked_at) || (aiEnabled(this.opts.ai) && !b.ai_checked_at);
-    return { ...toDetailDto(b, shelfIds), lookupPending: pending };
+    return { ...toDetailDto(b, shelfIds), tags: tagsOfBook(this.db, id), lookupPending: pending };
   }
 
   getBook(id: string): BookRow {
@@ -183,7 +189,14 @@ export class Library {
   }
 
   /** Everything the home page needs in one call. */
-  overview(): { shelves: ShelfDto[]; unshelved: BookDto[]; suggestions: ShelfSuggestionDto[]; ai: boolean } {
+  overview(): {
+    shelves: ShelfDto[];
+    unshelved: BookDto[];
+    /** Read-only shelves computed from reading progress and add dates, shown above the real ones. */
+    virtualShelves: ShelfDto[];
+    suggestions: ShelfSuggestionDto[];
+    ai: boolean;
+  } {
     const shelves = this.db.prepare("SELECT * FROM shelves ORDER BY position, name").all() as ShelfRow[];
     const inShelf = this.db.prepare(
       `SELECT b.* FROM books b JOIN shelf_books sb ON sb.book_id = b.id
@@ -195,9 +208,21 @@ export class Library {
          ORDER BY added_at DESC`,
       )
       .all() as BookRow[];
+    const tags = tagsByBook(this.db);
+    const dto = (b: BookRow): BookDto => ({ ...toDto(b), tags: tags.get(b.id) ?? [] });
+    const reading = this.db
+      .prepare("SELECT * FROM books WHERE progress > 0 AND progress < 1 AND finished_at IS NULL ORDER BY updated_at DESC")
+      .all() as BookRow[];
+    const recent = this.db
+      .prepare("SELECT * FROM books WHERE added_at >= ? ORDER BY added_at DESC LIMIT 50")
+      .all(new Date(Date.now() - RECENT_DAYS * 86400_000).toISOString()) as BookRow[];
     return {
-      shelves: shelves.map((s) => ({ ...s, books: (inShelf.all(s.id) as BookRow[]).map(toDto) })),
-      unshelved: unshelved.map(toDto),
+      shelves: shelves.map((s) => ({ ...s, books: (inShelf.all(s.id) as BookRow[]).map(dto) })),
+      unshelved: unshelved.map(dto),
+      virtualShelves: [
+        { id: "virtual:reading", name: "Currently reading", position: -2, books: reading.map(dto) },
+        { id: "virtual:recent", name: "Recently added", position: -1, books: recent.map(dto) },
+      ],
       suggestions: this.suggestions(),
       ai: aiEnabled(this.opts.ai),
     };
@@ -955,7 +980,7 @@ export class Library {
   }
 
   /** Moves books onto a shelf; from a given shelf (a move) or from none (an add). null target = take off `from`. */
-  moveBooks(bookIds: string[], toShelfId: string | null, fromShelfId: string | null): void {
+  moveBooks(bookIds: string[], toShelfId: string | null, fromShelfId: string | null, position?: number): void {
     if (toShelfId && !this.db.prepare("SELECT 1 FROM shelves WHERE id = ?").get(toShelfId)) throw new HttpError(404, "Shelf not found");
     this.db.transaction(() => {
       for (const id of bookIds) {
@@ -963,7 +988,21 @@ export class Library {
         if (fromShelfId && fromShelfId !== toShelfId) this.db.prepare("DELETE FROM shelf_books WHERE shelf_id = ? AND book_id = ?").run(fromShelfId, id);
         if (toShelfId) this.addToShelf(toShelfId, id);
       }
+      if (toShelfId && position !== undefined) this.placeAt(toShelfId, bookIds, position);
     })();
+  }
+
+  /** Puts books at an index (0 = first) within a shelf's manual order; the other books keep their order. */
+  private placeAt(shelfId: string, bookIds: string[], position: number): void {
+    const order = (
+      this.db.prepare("SELECT book_id FROM shelf_books WHERE shelf_id = ? ORDER BY position, book_id").all(shelfId) as { book_id: string }[]
+    ).map((r) => r.book_id);
+    const moving = new Set(bookIds);
+    const rest = order.filter((id) => !moving.has(id));
+    // The index counts books other than the ones being moved, so "before the 3rd book" is stable.
+    rest.splice(Math.min(Math.max(0, Math.floor(position)), rest.length), 0, ...bookIds.filter((id) => order.includes(id)));
+    const set = this.db.prepare("UPDATE shelf_books SET position = ? WHERE shelf_id = ? AND book_id = ?");
+    rest.forEach((id, i) => set.run(i, shelfId, id));
   }
 
   deleteShelf(id: string): void {

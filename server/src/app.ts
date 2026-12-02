@@ -5,6 +5,7 @@ import Fastify from "fastify";
 import fs from "node:fs";
 import type { Config } from "./config.js";
 import { registerAuth } from "./auth.js";
+import { registerTagRoutes } from "./tags.js";
 import { registerAnnotationRoutes } from "./annotations.js";
 import { openDb } from "./db.js";
 import { CONTENT_TYPES } from "./formats/index.js";
@@ -49,6 +50,7 @@ export async function buildApp(
 
   // Highlights, notes and bookmarks (#48).
   registerAnnotationRoutes(app, db);
+  registerTagRoutes(app, db);
 
   app.post("/api/library/scan", async () => library.scan());
 
@@ -207,7 +209,7 @@ export async function buildApp(
   );
 
   // Move (or with no "from", add) books to a shelf. A null "to" takes them off "from".
-  app.post<{ Body: { bookIds: string[]; to: string | null; from?: string | null } }>(
+  app.post<{ Body: { bookIds: string[]; to: string | null; from?: string | null; position?: number } }>(
     "/api/books/move",
     {
       schema: {
@@ -218,12 +220,13 @@ export async function buildApp(
             bookIds: { type: "array", items: { type: "string" }, minItems: 1 },
             to: { type: ["string", "null"] },
             from: { type: ["string", "null"] },
+            position: { type: "integer", minimum: 0 },
           },
         },
       },
     },
     async (req) => {
-      library.moveBooks(req.body.bookIds, req.body.to, req.body.from ?? null);
+      library.moveBooks(req.body.bookIds, req.body.to, req.body.from ?? null, req.body.position);
       return { ok: true };
     },
   );
