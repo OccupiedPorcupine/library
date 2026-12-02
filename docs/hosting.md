@@ -182,6 +182,12 @@ The script uses `/opt/library` by default. For another folder, run `systemctl ed
 
 A failed deploy shows in the journal as `DEPLOY FAILED` and the unit ends in the failed state (`systemctl status library-update`).
 
+### When a deploy fails
+
+If the new image does not turn healthy within 3 minutes, the script puts the previous image back and records the bad image's ID in `/var/lib/library-update/bad-image`. Later runs see the same bad image on the registry, log `skipping known-bad image <id>` and leave the working app alone. The next different image clears the file and deploys. To retry the same image (say the failure was a one-off): `rm /var/lib/library-update/bad-image && systemctl start library-update`.
+
+After a rollback the older code runs against a database the newer image may already have migrated. Our migrations only add tables and columns, so the old code keeps working. Migrations must stay additive (no dropping or renaming) for this to hold.
+
 ### Changes to the repo
 
 Code changes no longer need `git pull` on the server, since the image carries the code. Only changes to `docker-compose.yml` or `scripts/deploy/` do: run `git pull` in `/opt/library`, then `docker compose up -d`. If the script or unit files changed, re-run the two `install` lines above, then `systemctl daemon-reload`.
