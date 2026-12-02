@@ -36,7 +36,7 @@ export interface Annotation {
   updatedAt: string;
 }
 
-interface Row {
+export interface Row {
   id: string;
   book_id: string;
   kind: AnnotationKind;
@@ -71,7 +71,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS annotations_book ON annotations(book_id, fraction);
 `;
 
-const toAnnotation = (r: Row): Annotation => ({
+export const toAnnotation = (r: Row): Annotation => ({
   id: r.id,
   bookId: r.book_id,
   kind: r.kind,
@@ -100,9 +100,29 @@ function cleanRects(v: unknown): Annotation["rects"] {
     .map((r) => r.map((n) => Math.round(Math.min(1, Math.max(0, n)) * 1e5) / 1e5) as Annotation["rects"][number]);
 }
 
+/** Search over quoted text and notes (#12), kept in step by triggers. Backfilled the first time it is created. */
+const SEARCH_SCHEMA = `
+  CREATE VIRTUAL TABLE annotation_search USING fts5(
+    annotation_id UNINDEXED, book_id UNINDEXED, text, note, tokenize = 'unicode61 remove_diacritics 2'
+  );
+  INSERT INTO annotation_search (annotation_id, book_id, text, note)
+    SELECT id, book_id, COALESCE(text, ''), COALESCE(note, '') FROM annotations WHERE kind = 'highlight';
+  CREATE TRIGGER annotation_search_ins AFTER INSERT ON annotations WHEN NEW.kind = 'highlight' BEGIN
+    INSERT INTO annotation_search (annotation_id, book_id, text, note) VALUES (NEW.id, NEW.book_id, COALESCE(NEW.text, ''), COALESCE(NEW.note, ''));
+  END;
+  CREATE TRIGGER annotation_search_upd AFTER UPDATE OF text, note ON annotations WHEN NEW.kind = 'highlight' BEGIN
+    DELETE FROM annotation_search WHERE annotation_id = OLD.id;
+    INSERT INTO annotation_search (annotation_id, book_id, text, note) VALUES (NEW.id, NEW.book_id, COALESCE(NEW.text, ''), COALESCE(NEW.note, ''));
+  END;
+  CREATE TRIGGER annotation_search_del AFTER DELETE ON annotations BEGIN
+    DELETE FROM annotation_search WHERE annotation_id = OLD.id;
+  END;
+`;
+
 export class Annotations {
   constructor(private db: Db) {
     db.exec(SCHEMA);
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'annotation_search'").get()) db.exec(SEARCH_SCHEMA);
   }
 
   list(bookId: string): Annotation[] {

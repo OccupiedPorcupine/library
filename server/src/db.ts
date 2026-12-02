@@ -174,7 +174,43 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX book_tags_tag ON book_tags(tag_id);
   `,
+  // Library search (#12): an FTS5 index kept in step by triggers.
+  searchIndexSql(),
 ];
+
+/**
+ * One FTS5 row per book: title, subtitle, authors, series, tags, shelf names and description.
+ * Triggers rebuild a book's row whenever the book, its tags or its shelves change, so
+ * no code that edits those needs to know about the index.
+ */
+function searchIndexSql(): string {
+  const row = (where: string) => `
+    INSERT INTO book_search (book_id, title, subtitle, authors, series, tags, shelves, description)
+    SELECT b.id, b.title, COALESCE(b.subtitle, ''), COALESCE(b.author, ''), COALESCE(b.series, ''),
+      COALESCE((SELECT group_concat(t.name, ' ') FROM book_tags bt JOIN tags t ON t.id = bt.tag_id WHERE bt.book_id = b.id), ''),
+      COALESCE((SELECT group_concat(s.name, ' ') FROM shelf_books sb JOIN shelves s ON s.id = sb.shelf_id WHERE sb.book_id = b.id), ''),
+      COALESCE(b.description, '')
+    FROM books b WHERE ${where};`;
+  const redo = (idExpr: string) => `DELETE FROM book_search WHERE book_id = ${idExpr}; ${row(`b.id = ${idExpr}`)}`;
+  return `
+  CREATE VIRTUAL TABLE book_search USING fts5(
+    book_id UNINDEXED, title, subtitle, authors, series, tags, shelves, description,
+    tokenize = 'unicode61 remove_diacritics 2'
+  );
+  ${row("1")}
+  CREATE TRIGGER book_search_ins AFTER INSERT ON books BEGIN ${redo("NEW.id")} END;
+  CREATE TRIGGER book_search_upd AFTER UPDATE OF title, subtitle, author, series, description ON books BEGIN ${redo("NEW.id")} END;
+  CREATE TRIGGER book_search_del AFTER DELETE ON books BEGIN DELETE FROM book_search WHERE book_id = OLD.id; END;
+  CREATE TRIGGER book_search_tag_ins AFTER INSERT ON book_tags BEGIN ${redo("NEW.book_id")} END;
+  CREATE TRIGGER book_search_tag_del AFTER DELETE ON book_tags BEGIN ${redo("OLD.book_id")} END;
+  CREATE TRIGGER book_search_shelf_ins AFTER INSERT ON shelf_books BEGIN ${redo("NEW.book_id")} END;
+  CREATE TRIGGER book_search_shelf_del AFTER DELETE ON shelf_books BEGIN ${redo("OLD.book_id")} END;
+  CREATE TRIGGER book_search_shelf_name AFTER UPDATE OF name ON shelves BEGIN
+    DELETE FROM book_search WHERE book_id IN (SELECT book_id FROM shelf_books WHERE shelf_id = NEW.id);
+    ${row("b.id IN (SELECT book_id FROM shelf_books WHERE shelf_id = NEW.id)")}
+  END;
+  `;
+}
 
 export function openDb(file: string) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

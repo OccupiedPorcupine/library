@@ -1,3 +1,4 @@
+import type { Annotation } from "./annotations";
 import { notifyUnauthorized } from "./auth";
 export interface Book {
   id: string;
@@ -65,6 +66,12 @@ export interface Shelf {
   name: string;
   position: number;
   books: Book[];
+}
+
+/** A highlight (with its note) and the book it belongs to. */
+export interface NoteHit {
+  annotation: Annotation;
+  book: Pick<Book, "id" | "title" | "author" | "coverUrl" | "spineColor">;
 }
 
 export interface ShelfSuggestion {
@@ -165,6 +172,20 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ bookIds, to, from: from ?? null, position }),
     }).then((r) => json<{ ok: true }>(r)),
+
+  /** Ranked library search (prefix matching) plus matching highlights. Empty q lists books by the filters alone. */
+  search: (q: string, filters: { format?: string; status?: string } = {}, signal?: AbortSignal) => {
+    const p = new URLSearchParams({ q });
+    if (filters.format) p.set("format", filters.format);
+    if (filters.status) p.set("status", filters.status);
+    return fetch(`/api/search?${p}`, { signal }).then((r) => json<{ books: Book[]; notes: NoteHit[] }>(r));
+  },
+  /** Every highlight with its book, optionally filtered by text, colour or book. */
+  notes: (opts: { q?: string; color?: string; book?: string } = {}, signal?: AbortSignal) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(opts)) if (v) p.set(k, v);
+    return fetch(`/api/notes?${p}`, { signal }).then((r) => json<{ notes: NoteHit[] }>(r));
+  },
 
   tags: () => fetch("/api/tags").then((r) => json<{ id: string; name: string; count: number }[]>(r)),
   addTag: (id: string, name: string) =>
