@@ -42,7 +42,7 @@ Open http://localhost:5173.
 
 ## Deploy
 
-See [docs/hosting.md](docs/hosting.md) for how it is hosted today (Proxmox LXC, Docker Compose, Tailscale, Cloudflare Tunnel and Access), and [docs/deploy.md](docs/deploy.md) for NAS and S3 storage options.
+See [docs/hosting.md](docs/hosting.md) for how it is hosted today (Proxmox LXC, Docker Compose, Tailscale, Cloudflare Tunnel and Access), and [docs/deploy.md](docs/deploy.md) and [docs/storage.md](docs/storage.md) for NAS and S3 storage options.
 
 ## Install it as an app
 
