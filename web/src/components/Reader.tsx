@@ -983,6 +983,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
 
   useEffect(() => {
     let cancelled = false;
+    let remoteBook: { prefetch?: (index: number) => void } | null = null;
     const host = hostRef.current!;
     const pageKeys = (e: KeyboardEvent) => (zoomKey(e), keyTurn(e));
     // Two-finger sideways swipe: one page per gesture, then wait for the gesture to finish.
@@ -1005,15 +1006,22 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
     host.addEventListener("wheel", swipe, { passive: false });
     (async () => {
       const foliate = await import("foliate-js/view.js");
-      const res = await fetch(api.fileUrl(book.id));
-      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-      // TXT and Markdown are turned into a book foliate can open (#5); the rest it reads itself.
-      // foliate-js tells formats apart by file name and type, so give it both.
-      const blob = await res.blob();
-      const file: File | TextBook =
-        book.format === "txt" || book.format === "md"
-          ? await (await import("../lib/textBook")).makeTextBook(await blob.text(), book.format, book.title)
-          : new File([blob], book.fileName, { type: MIME[book.format] ?? "" });
+      // EPUB and CBZ load chapter by chapter, page by page (#71); null means "download the whole file".
+      const remote = book.format === "epub" || book.format === "cbz" ? await (await import("../lib/remoteBook")).openRemoteBook(book) : null;
+      remoteBook = remote;
+      let file: File | TextBook | object;
+      if (remote) file = remote;
+      else {
+        const res = await fetch(api.fileUrl(book.id));
+        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+        // TXT and Markdown are turned into a book foliate can open (#5); the rest it reads itself.
+        // foliate-js tells formats apart by file name and type, so give it both.
+        const blob = await res.blob();
+        file =
+          book.format === "txt" || book.format === "md"
+            ? await (await import("../lib/textBook")).makeTextBook(await blob.text(), book.format, book.title)
+            : new File([blob], book.fileName, { type: MIME[book.format] ?? "" });
+      }
       if (cancelled) return;
       const view = document.createElement("foliate-view") as FoliateView;
       view.className = "reader__foliate";
@@ -1024,6 +1032,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       view.addEventListener("relocate", (e) => {
         const loc = (e as CustomEvent<{ fraction: number; cfi: string; tocItem?: { label: string }; section?: { current: number; total: number } }>).detail;
         cbzIndex.current = loc.section?.current ?? 0;
+        remoteBook?.prefetch?.(cbzIndex.current);
         onReport(loc.fraction ?? 0, loc.cfi, loc.tocItem?.label?.trim(), book.format === "cbz" && loc.section ? { page: loc.section.current + 1, pages: loc.section.total } : undefined);
         // Pages within a chapter slide in the renderer itself; a new chapter is a fresh page,
         // so slide that in from the side the reader turned towards.
@@ -1063,7 +1072,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       });
       // Manga reads right to left: the book says so before it opens, which orders spreads and turns pages (#6).
       if (rtl && book.format === "cbz") {
-        const comic = (await foliate.makeBook(file as File)) as { dir?: string };
+        const comic = (remote ?? (await foliate.makeBook(file as File))) as { dir?: string };
         comic.dir = "rtl";
         await view.open(comic);
       } else await view.open(file);
