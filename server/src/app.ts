@@ -8,6 +8,7 @@ import { registerAuth } from "./auth.js";
 import { registerSearchRoutes } from "./search.js";
 import { registerTagRoutes } from "./tags.js";
 import { registerAnnotationRoutes } from "./annotations.js";
+import { registerEntryRoutes } from "./entries.js";
 import { openDb } from "./db.js";
 import { CONTENT_TYPES } from "./formats/index.js";
 import { fileEtag, HttpError, Library, type MetadataPatch } from "./library.js";
@@ -64,6 +65,7 @@ export async function buildApp(
   registerAnnotationRoutes(app, db);
   registerTagRoutes(app, db);
   registerSearchRoutes(app, db);
+  registerEntryRoutes(app, library, storage);
 
   app.post("/api/library/scan", async () => library.scan());
 

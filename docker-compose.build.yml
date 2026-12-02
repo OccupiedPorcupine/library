@@ -1,0 +1,5 @@
+# Local build override: adds a build step to docker-compose.yml.
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+services:
+  library:
+    build: .

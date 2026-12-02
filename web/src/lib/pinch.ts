@@ -87,7 +87,7 @@ export function watchPinch(target: Document | HTMLElement, h: PinchHandlers): ()
     wheelTimer = window.setTimeout(() => {
       wheeling = false;
       h.onEnd(scale, at);
-    }, 220);
+    }, 150);
   };
 
   const opts = { passive: false } as const;

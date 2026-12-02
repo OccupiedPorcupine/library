@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a new library image every 5 minutes
+
+[Timer]
+# OnCalendar (not OnUnitActiveSec) so Persistent=true can catch up after downtime.
+OnCalendar=*:0/5
+RandomizedDelaySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

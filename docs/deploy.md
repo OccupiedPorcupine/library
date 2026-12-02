@@ -35,8 +35,10 @@ Prefer object storage? Run MinIO (or Garage) and set `STORAGE_DRIVER=s3` plus th
 ```sh
 git clone https://github.com/OccupiedPorcupine/library.git && cd library
 cp .env.example .env   # set BOOKS_PATH=/mnt/nas/books
-docker compose up -d --build
+docker compose up -d     # pulls the image CI published to ghcr.io
 ```
+
+To build from source instead (development, or a fork): `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 The container listens on `127.0.0.1:8080` only.
 
@@ -56,9 +58,13 @@ curl -X POST http://127.0.0.1:8080/api/library/scan
 
 ## Updating
 
+Deploys are automatic once the timer in [hosting.md](hosting.md#automatic-deploys) is installed. By hand:
+
 ```sh
-git pull && docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
+
+For a local build: `git pull && docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`.
 
 ## Backups
 
