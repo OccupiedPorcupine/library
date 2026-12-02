@@ -161,6 +161,19 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX sessions_user ON sessions(user_id);
   `,
+  // Tags (#10).
+  `
+  CREATE TABLE tags (
+    id   TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE
+  );
+  CREATE TABLE book_tags (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    tag_id  TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (book_id, tag_id)
+  );
+  CREATE INDEX book_tags_tag ON book_tags(tag_id);
+  `,
 ];
 
 export function openDb(file: string) {

@@ -9,7 +9,8 @@ import { ShelfSuggestions, Spark } from "./components/ShelfSuggestions";
 import { ShelfEditor } from "./components/ShelfEditor";
 import { ShelfTabs } from "./components/ShelfTabs";
 import { api, type Book, type LibraryOverview } from "./lib/api";
-import type { BookDrop } from "./lib/bookDrag";
+import { SelectionBar } from "./components/SelectionBar";
+import { type BookDrop, VIRTUAL } from "./lib/bookDrag";
 
 const UNSHELVED = "unshelved";
 /** Binding colours for books that are still uploading (the server picks the real one). */
@@ -22,6 +23,19 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [editingShelves, setEditingShelves] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // Selection mode: pick several books, then tag or move them together.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const toggleSelected = useCallback(
+    (b: Book) =>
+      setSelected((s) => {
+        const next = new Set(s);
+        if (!next.delete(b.id)) next.add(b.id);
+        return next;
+      }),
+    [],
+  );
+  const endSelecting = useCallback(() => (setSelecting(false), setSelected(new Set())), []);
   const deferredQuery = useDeferredValue(query);
   const [detailId, setDetailId] = useState<string | null>(bookFromHash);
   const [reading, setReading] = useState(readFromHash);
@@ -114,11 +128,37 @@ export function App() {
 
   /** A book dragged from one shelf onto another (or onto Unshelved, to take it off). */
   const moveBook = useCallback(
-    async ({ book, from, to, copy }: BookDrop) => {
-      const fromId = from === UNSHELVED ? null : from;
+    async ({ book, from, to, copy: wantCopy, at }: BookDrop) => {
+      // Books on a computed shelf ("Currently reading"...) aren't on any real shelf: dropping adds them.
+      const copy = wantCopy || from.startsWith(VIRTUAL);
+      const fromId = from === UNSHELVED || from.startsWith(VIRTUAL) ? null : from;
       const toId = to === UNSHELVED ? null : to;
-      if (fromId === toId || (!toId && (copy || !fromId))) return;
       const name = (sid: string | null) => data?.shelves.find((s) => s.id === sid)?.name ?? "Unshelved";
+      // Dropped back on its own shelf: a manual reorder (not while a search hides some of the books).
+      if (from === to && toId && at !== undefined && !deferredQuery.trim()) {
+        const before = data?.shelves.find((s) => s.id === toId)?.books.findIndex((b) => b.id === book.id) ?? -1;
+        if (before < 0 || before === at) return;
+        try {
+          await api.moveBooks([book.id], toId, toId, at);
+          await load();
+          const text = `Moved “${book.title}” to place ${at + 1} on ${name(toId)}`;
+          setToast(text);
+          setToastAction({
+            for: text,
+            label: "Undo",
+            run: () =>
+              void api
+                .moveBooks([book.id], toId, toId, before)
+                .then(load)
+                .then(() => setToast(null))
+                .catch((e: Error) => setToast(e.message)),
+          });
+        } catch (e) {
+          setToast((e as Error).message);
+        }
+        return;
+      }
+      if (fromId === toId || (!toId && (copy || !fromId))) return;
       try {
         await api.moveBooks([book.id], toId, copy ? null : fromId);
         await load();
@@ -137,7 +177,35 @@ export function App() {
         setToast((e as Error).message);
       }
     },
-    [data, load],
+    [data, load, deferredQuery],
+  );
+
+  /** Selection bar actions: apply to every picked book, then reload. */
+  const tagSelected = useCallback(
+    async (tag: string) => {
+      const ids = [...selected];
+      try {
+        await api.bulkTags(ids, [tag]);
+        await load();
+        setToast(`Tagged ${ids.length} ${ids.length === 1 ? "book" : "books"} “${tag}”`);
+      } catch (e) {
+        setToast((e as Error).message);
+      }
+    },
+    [selected, load],
+  );
+  const moveSelected = useCallback(
+    async (shelfId: string) => {
+      const ids = [...selected];
+      try {
+        await api.moveBooks(ids, shelfId, null);
+        await load();
+        setToast(`Added ${ids.length} ${ids.length === 1 ? "book" : "books"} to ${data?.shelves.find((s) => s.id === shelfId)?.name ?? "the shelf"}`);
+      } catch (e) {
+        setToast((e as Error).message);
+      }
+    },
+    [selected, load, data],
   );
 
   const upload = useCallback(
@@ -221,7 +289,7 @@ export function App() {
       // Dropped on a shelf (or its tab)? Put the books there.
       const el = e.target instanceof Element ? e.target : null;
       const target = el?.closest<HTMLElement>("[data-shelf]")?.dataset.shelf ?? el?.closest<HTMLElement>(".tabs [data-id]")?.dataset.id;
-      void upload([...(e.dataTransfer?.files ?? [])], target && target !== UNSHELVED ? target : undefined);
+      void upload([...(e.dataTransfer?.files ?? [])], target && target !== UNSHELVED && !target.startsWith(VIRTUAL) ? target : undefined);
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragleave", leave);
@@ -239,7 +307,8 @@ export function App() {
     if (!data) return [];
     const q = deferredQuery.trim().toLowerCase();
     const match = (b: Book) => !q || b.title.toLowerCase().includes(q) || (b.author ?? "").toLowerCase().includes(q);
-    const all = [...data.shelves];
+    // "Currently reading" and "Recently added" come first; they are computed, so only shown when not empty.
+    const all = [...(data.virtualShelves ?? []), ...data.shelves];
     // New uploads land unshelved; books still uploading show there first.
     const loose = [...pending, ...data.unshelved];
     if (loose.length) all.push({ id: UNSHELVED, name: "Unshelved", position: 1e9, books: loose });
@@ -267,6 +336,11 @@ export function App() {
               <>
                 {total} {total === 1 ? "book" : "books"}
                 {inProgress > 0 && <> · {inProgress} in progress</>}
+                {total > 0 && (
+                  <button type="button" className="hero__sort" aria-pressed={selecting} onClick={() => (selecting ? endSelecting() : setSelecting(true))}>
+                    {selecting ? "Done selecting" : "Select"}
+                  </button>
+                )}
                 {data.ai && data.unshelved.length > 0 && (
                   <button type="button" className="hero__sort" onClick={sortWithAi} disabled={sorting}>
                     <Spark /> {sorting ? "Sorting…" : `Sort ${data.unshelved.length} unshelved with AI`}
@@ -307,6 +381,9 @@ export function App() {
                   books={s.books}
                   onDetails={openDetails}
                   onMove={moveBook}
+                  selecting={selecting}
+                  selected={selected}
+                  onToggle={toggleSelected}
                   onRead={(b) => (READABLE.has(b.format) ? openReader(b.id) : window.open(api.fileUrl(b.id), "_blank", "noopener"))}
                 />
               ))}
@@ -335,7 +412,17 @@ export function App() {
           onToast={setToast}
         />
       )}
-      {data?.ai && !reading && <ChatDock onChanged={load} onOpenBook={(id) => openReader(id)} />}
+      {selecting && data && (
+        <SelectionBar
+          count={selected.size}
+          shelves={data.shelves.map((s) => ({ id: s.id, name: s.name }))}
+          onTag={tagSelected}
+          onMove={moveSelected}
+          onClear={() => setSelected(new Set())}
+          onDone={endSelecting}
+        />
+      )}
+      {data?.ai && !reading && !selecting && <ChatDock onChanged={load} onOpenBook={(id) => openReader(id)} />}
       {dragging && (
         <div className="dropzone" aria-hidden>
           <div className="dropzone__card">Drop to add to your library, or onto a shelf to put it there</div>

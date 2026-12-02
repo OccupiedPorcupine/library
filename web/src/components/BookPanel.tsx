@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { api, type BookDetail, type FieldSource, type MetadataPatch, type TocEntry } from "../lib/api";
 import { isLight } from "../lib/color";
 import { deviceName } from "../lib/device";
@@ -176,6 +176,15 @@ export function BookPanel({ bookId, onClose, onChanged, onRead, shelves }: Props
             }}
             onRead={onRead}
             shelves={shelves}
+            onTags={async (name, remove) => {
+              try {
+                const r = await (remove ? api.removeTag(book.id, name) : api.addTag(book.id, name));
+                setBook((b) => (b ? { ...b, tags: r.tags } : b));
+                onChanged();
+              } catch (e) {
+                setNote((e as Error).message);
+              }
+            }}
             onShelves={async (ids) => {
               const prev = book.shelfIds;
               setBook({ ...book, shelfIds: ids });
@@ -222,6 +231,7 @@ function View({
   onRead,
   shelves,
   onShelves,
+  onTags,
 }: {
   book: BookDetail;
   busy: string;
@@ -231,6 +241,7 @@ function View({
   onRead: (at?: string) => void;
   shelves: { id: string; name: string }[];
   onShelves: (ids: string[]) => void;
+  onTags: (name: string, remove: boolean) => Promise<void>;
 }) {
   const [more, setMore] = useState(false);
   const pct = Math.round((book.finishedAt ? 1 : book.progress) * 100);
@@ -362,6 +373,8 @@ function View({
         </section>
       )}
 
+      <TagEditor book={book} onTags={onTags} />
+
       {book.subjects.length > 0 && (
         <section className="panel__section">
           <h3 className="panel__h">Subjects</h3>
@@ -389,6 +402,62 @@ function View({
 }
 
 /** The heart of the preview: every contents entry opens the book right there. */
+/** Your own tags on the book: chips with a remove button, and a box to add one (suggests existing tags). */
+function TagEditor({ book, onTags }: { book: BookDetail; onTags: (name: string, remove: boolean) => Promise<void> }) {
+  const [value, setValue] = useState("");
+  const [known, setKnown] = useState<string[]>([]);
+  const listId = useId();
+  useEffect(() => {
+    api
+      .tags()
+      .then((t) => setKnown(t.map((x) => x.name)))
+      .catch(() => {});
+  }, [book.tags]);
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    const name = value.trim();
+    if (!name) return;
+    setValue("");
+    await onTags(name, false);
+  };
+  return (
+    <section className="panel__section">
+      <h3 className="panel__h">Tags</h3>
+      <ul className="pills">
+        {book.tags.map((t) => (
+          <li key={t} className="pill pill--tag">
+            {t}
+            <button type="button" className="pill__x" onClick={() => void onTags(t, true)} aria-label={`Remove tag ${t}`}>
+              <svg width="8" height="8" viewBox="0 0 12 12" aria-hidden>
+                <path d="m2 2 8 8M10 2l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form className="tag-add" onSubmit={add}>
+        <input
+          className="field__input"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          list={listId}
+          maxLength={40}
+          placeholder="Add a tag"
+          aria-label="Add a tag"
+        />
+        <datalist id={listId}>
+          {known.filter((k) => !book.tags.some((t) => t.toLowerCase() === k.toLowerCase())).map((k) => (
+            <option key={k} value={k} />
+          ))}
+        </datalist>
+        <button type="submit" className="btn" disabled={!value.trim()}>
+          Add
+        </button>
+      </form>
+    </section>
+  );
+}
+
 function Contents({ book, onRead }: { book: BookDetail; onRead: (at?: string) => void }) {
   const [open, setOpen] = useState(book.toc.length <= 30);
   const minLevel = book.toc.length ? Math.min(...book.toc.map((t) => t.level)) : 0;

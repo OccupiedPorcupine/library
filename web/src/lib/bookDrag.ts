@@ -7,14 +7,22 @@ export interface BookDrop {
   to: string;
   /** Alt/Option held: add to the new shelf and keep it on this one. */
   copy: boolean;
+  /** Dropped back on the same shelf: the slot to put the book in (set by the shelf, which knows what faces front). */
+  at?: number;
 }
 
 /** Finds the shelf (section or tab in the shelf bar) under a point. */
 function shelfAt(x: number, y: number): HTMLElement | null {
   const el = document.elementFromPoint(x, y);
-  return el?.closest<HTMLElement>(".tabs [data-id], [data-shelf]") ?? null;
+  const shelf = el?.closest<HTMLElement>(".tabs [data-id], [data-shelf]") ?? null;
+  // Computed shelves ("Currently reading", "Recently added") are read-only.
+  return shelf && !shelfId(shelf).startsWith(VIRTUAL) ? shelf : null;
 }
 const shelfId = (el: HTMLElement) => el.dataset.shelf ?? el.dataset.id ?? "";
+/** Ids of computed shelves start with this; nothing can be dropped on them. */
+export const VIRTUAL = "virtual:";
+/** Dragging back onto the shelf it came from only counts as a reorder after moving this far. */
+const REORDER_DISTANCE = 60;
 
 /**
  * Picks a book up off a shelf: a small card follows the pointer, the shelf or tab under it
@@ -44,7 +52,8 @@ export function startBookDrag(book: Book, from: string, start: { x: number; y: n
   const place = () => {
     ghost.style.transform = `translate(${x}px, ${y}px) translate(14px, 14px) rotate(-3deg)`;
     const next = shelfAt(x, y);
-    const target = next && shelfId(next) !== from ? next : null;
+    const away = Math.hypot(x - start.x, y - start.y) > REORDER_DISTANCE;
+    const target = next && (shelfId(next) !== from || (away && next.dataset.shelf !== undefined)) ? next : null;
     if (target !== over) {
       over?.classList.remove("is-drop-target");
       target?.classList.add("is-drop-target");
