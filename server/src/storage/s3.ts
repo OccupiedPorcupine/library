@@ -25,6 +25,8 @@ export class S3Storage implements Storage {
       endpoint: cfg.endpoint,
       region: cfg.region,
       forcePathStyle: cfg.forcePathStyle,
+      // No automatic checksum trailer: streamed uploads (putFile) would otherwise be sent aws-chunked, which not every S3-compatible server decodes.
+      requestChecksumCalculation: "WHEN_REQUIRED",
       credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
     });
     this.bucket = cfg.bucket;
