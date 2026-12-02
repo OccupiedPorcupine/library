@@ -7,6 +7,8 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
 import type { Readable } from "node:stream";
 import type { Config } from "../config.js";
 import type { ByteRange, Storage, StoredObject } from "./types.js";
@@ -41,6 +43,19 @@ export class S3Storage implements Storage {
     await this.client.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: this.k(key), Body: body, ContentType: contentType }),
     );
+  }
+
+  /** Streams a local file up (one PutObject with a known length, up to 5 GB). */
+  async putFile(key: string, filePath: string, contentType?: string): Promise<void> {
+    const { size } = await fsp.stat(filePath);
+    const body = fs.createReadStream(filePath);
+    try {
+      await this.client.send(
+        new PutObjectCommand({ Bucket: this.bucket, Key: this.k(key), Body: body, ContentLength: size, ContentType: contentType }),
+      );
+    } finally {
+      body.destroy();
+    }
   }
 
   async get(key: string, range?: ByteRange): Promise<StoredObject> {
