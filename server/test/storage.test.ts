@@ -11,7 +11,7 @@ import type { Storage } from "../src/storage/index.js";
 
 /*
  * The same behaviour checks run against every storage driver. S3 runs against any S3-compatible
- * server (CI starts MinIO) and is skipped unless S3_TEST_ENDPOINT is set:
+ * server (CI starts SeaweedFS) and is skipped unless S3_TEST_ENDPOINT is set:
  *   S3_TEST_ENDPOINT=http://127.0.0.1:9000 S3_TEST_ACCESS_KEY_ID=... S3_TEST_SECRET_ACCESS_KEY=... [S3_TEST_BUCKET=library-test]
  */
 async function read(stream: NodeJS.ReadableStream): Promise<Buffer> {
@@ -114,7 +114,7 @@ test("local storage: refuses keys that leave its folder, and ignores leftovers",
   assert.deepEqual((await listed(s)).filter((o) => o.key.endsWith(".hidden")), []);
 });
 
-// S3-compatible server (MinIO in CI).
+// S3-compatible server (SeaweedFS in CI).
 const endpoint = process.env.S3_TEST_ENDPOINT;
 const s3cfg = {
   endpoint,

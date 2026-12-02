@@ -102,4 +102,4 @@ S3_TEST_SECRET_ACCESS_KEY=<secret-key>
 S3_TEST_BUCKET=library-test        # optional, created if missing
 ```
 
-CI starts a throwaway MinIO container and sets these.
+CI starts a throwaway SeaweedFS container (S3 API) and sets these.

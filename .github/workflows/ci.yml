@@ -15,20 +15,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # A throwaway MinIO for the S3 storage tests. Started with docker run because the service
-      # container syntax cannot pass the "server /data" command. The keys below are test-only.
-      - name: Start MinIO
+      # A throwaway SeaweedFS (S3 API) for the S3 storage tests. MinIO no longer publishes its image
+      # on Docker Hub. Started with docker run because the service container syntax cannot pass the
+      # "server -s3" command. The keys below are test-only.
+      - name: Start an S3 server (SeaweedFS)
         run: |
-          docker run -d --name minio -p 9000:9000 \
-            -e MINIO_ROOT_USER=ci-test-user -e MINIO_ROOT_PASSWORD=ci-test-password \
-            minio/minio server /data
-          for i in $(seq 1 30); do
-            curl -fs http://127.0.0.1:9000/minio/health/ready && break
+          docker run -d --name s3 -p 8333:8333 \
+            -e AWS_ACCESS_KEY_ID=ci-test-user -e AWS_SECRET_ACCESS_KEY=ci-test-password \
+            chrislusf/seaweedfs:3.80 server -s3 -dir=/data
+          for i in $(seq 1 60); do
+            curl -s -o /dev/null http://127.0.0.1:8333 && break
             sleep 1
           done
+          docker logs s3 | tail -5
       - run: npm test
         env:
-          S3_TEST_ENDPOINT: http://127.0.0.1:9000
+          S3_TEST_ENDPOINT: http://127.0.0.1:8333
           S3_TEST_ACCESS_KEY_ID: ci-test-user
           S3_TEST_SECRET_ACCESS_KEY: ci-test-password
       - run: npm run build
