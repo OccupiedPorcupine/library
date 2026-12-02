@@ -57,6 +57,8 @@ export interface BookDetailDto extends BookDto {
   subjects: string[];
   toc: TocEntry[];
   fileName: string;
+  /** ETag of the stored file (content hash + version); the reader keys its cached chunks with it (#69). */
+  fileEtag: string;
   sources: Sources;
   metaCheckedAt: string | null;
   /** True while a background online lookup is still due. */
@@ -118,11 +120,15 @@ function rowMeta(b: BookRow): BookMeta {
   };
 }
 
+/** The file route's ETag: the hash of the original upload plus the file version. */
+export const fileEtag = (b: Pick<BookRow, "file_hash" | "file_version">) => `"${b.file_hash}-${b.file_version}"`;
+
 export function toDetailDto(b: BookRow, shelfIds: string[]): BookDetailDto {
   return {
     ...toDto(b),
     ...rowMeta(b),
     fileName: b.file_name,
+    fileEtag: fileEtag(b),
     sources: JSON.parse(b.meta_sources || "{}") as Sources,
     metaCheckedAt: b.meta_checked_at,
     lookupPending: false,

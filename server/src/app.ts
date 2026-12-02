@@ -10,7 +10,7 @@ import { registerTagRoutes } from "./tags.js";
 import { registerAnnotationRoutes } from "./annotations.js";
 import { openDb } from "./db.js";
 import { CONTENT_TYPES } from "./formats/index.js";
-import { HttpError, Library, type MetadataPatch } from "./library.js";
+import { fileEtag, HttpError, Library, type MetadataPatch } from "./library.js";
 import { createStorage, type Storage } from "./storage/index.js";
 import { BookJobs } from "./jobs.js";
 import { BOOK_STEPS } from "./jobSteps.js";
@@ -130,7 +130,7 @@ export async function buildApp(
     const book = library.getBook(req.params.id);
     const type = CONTENT_TYPES[book.format];
     const total = book.file_size;
-    const etag = `"${book.file_hash}-${book.file_version}"`;
+    const etag = fileEtag(book);
     reply.header("ETag", etag);
     if (req.headers["if-none-match"]?.split(",").some((t) => t.trim().replace(/^W\//, "") === etag)) {
       return reply.status(304).header("Cache-Control", "private, max-age=31536000, immutable").send();

@@ -47,6 +47,8 @@ export interface BookDetail extends Book {
   subjects: string[];
   toc: TocEntry[];
   fileName: string;
+  /** ETag of the stored file; keys the cached PDF chunks (#69). */
+  fileEtag: string;
   sources: Partial<Record<string, FieldSource>>;
   metaCheckedAt: string | null;
   lookupPending: boolean;
