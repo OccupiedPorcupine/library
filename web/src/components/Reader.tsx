@@ -653,6 +653,13 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
               {FIT_LABEL[m]}
             </button>
           ))}
+          {book.format === "pdf" &&
+            ([true, false] as const).map((paged) => (
+              <button key={String(paged)} type="button" role="menuitemradio" aria-checked={pdfPaged === paged} className="reader__fit-toggle" onClick={() => choosePdfMode(paged)}>
+                {paged ? "Pages (swipe)" : "Scroll"}
+                <span aria-hidden>{pdfPaged === paged ? "On" : ""}</span>
+              </button>
+            ))}
           {book.format === "cbz" && (
             <button type="button" role="menuitemcheckbox" aria-checked={rtl} className="reader__fit-toggle" onClick={toggleRtl}>
               Right-to-left (manga)
