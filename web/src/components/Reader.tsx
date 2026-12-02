@@ -3,6 +3,7 @@ import type { FoliateView } from "foliate-js/view.js";
 import { api, type BookDetail, type TocEntry } from "../lib/api";
 import { DEFAULT_TYPOGRAPHY, FONT_STACK, LINE_HEIGHT, loadTypography, MARGINS, saveTypography, type TypeFlow, type TypeFont, type TypeMargin, type Typography } from "../lib/typography";
 import { appIsDark, CONTENT, loadThemePref, resolveTheme, saveThemePref, THEMES, type ReaderTheme, type ResolvedTheme } from "../lib/readerTheme";
+import { deviceName } from "../lib/device";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
@@ -34,7 +35,16 @@ interface Props {
 }
 
 const lastKey = (id: string) => `reader:last:${id}`;
+const lastAtKey = (id: string) => `reader:last-at:${id}`;
 const store = {
+  /** When this device last saved a position for the book (ms), to compare with the server's. */
+  getAt: (id: string) => {
+    try {
+      return Number(localStorage.getItem(lastAtKey(id))) || null;
+    } catch {
+      return null;
+    }
+  },
   get: (id: string) => {
     try {
       return localStorage.getItem(lastKey(id));
@@ -45,6 +55,7 @@ const store = {
   set: (id: string, v: string) => {
     try {
       localStorage.setItem(lastKey(id), v);
+      localStorage.setItem(lastAtKey(id), String(Date.now()));
     } catch {
       /* private mode */
     }
@@ -302,28 +313,81 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       .book(bookId)
       .then((b) => {
         setZoomState(savedZoom(b));
+        // Another device saved a newer spot than this one's: ask before moving (and keep this open from
+        // overwriting it meanwhile). A link that names its own target, or a device that has no spot yet
+        // (it just opens at the server's), needs no question.
+        const spot = b.locator ? (b.format === "pdf" ? b.locator.replace(/^page:/, "") : b.locator) : null;
+        const local = store.get(bookId);
+        const serverMs = b.progressUpdatedAt ? Date.parse(b.progressUpdatedAt) : 0;
+        if (!at && local && spot && spot !== local && b.progressDevice && b.progressDevice !== deviceName() && serverMs > (store.getAt(bookId) ?? 0)) {
+          holdSave.current = true;
+          setJump({ device: b.progressDevice, target: spot });
+        }
         setBook(b);
       })
       .catch((e: Error) => setError(e.message));
   }, [bookId]);
 
-  // Save progress a moment after the reader settles, not on every page turn.
+  // Save progress a moment after the reader settles, not on every page turn, and straight away when
+  // the page is hidden or closed (#7). The server keeps the exact spot, which device and when, so
+  // another device can offer to pick up from it.
+  const isPdfRef = useRef(false);
+  isPdfRef.current = isPdf;
+  const pending = useRef<{ fraction: number; locator: string; at: string } | null>(null);
+  const latest = useRef<{ fraction: number; locator: string } | null>(null);
+  // While the "jump to where you left off" question is open, merely opening the book must not
+  // overwrite the position that is being offered.
+  const holdSave = useRef(false);
+  const startedAt = useRef<string | null | undefined>(undefined);
+  const flush = useCallback(
+    (keepalive = false) => {
+      const p = pending.current;
+      if (!p || holdSave.current) return;
+      pending.current = null;
+      clearTimeout(saveTimer.current);
+      api
+        .setProgress(bookId, p.fraction, { locator: p.locator, device: deviceName(), at: p.at }, keepalive)
+        .then(() => !keepalive && onProgress())
+        .catch(() => {
+          // Keep it for the next try, unless something newer has come in.
+          pending.current ??= p;
+        });
+    },
+    [bookId, onProgress],
+  );
   const report = useCallback(
     (fraction: number, resumeAt: string, label?: string, page?: Pages) => {
       setWhere({ fraction, label, page });
       setHere(resumeAt);
+      // Opening a book at the spot it was saved at isn't reading: don't bump its time.
+      if (startedAt.current === undefined) startedAt.current = resumeAt;
+      const moved = resumeAt !== startedAt.current;
+      if (moved) startedAt.current = null;
       store.set(bookId, resumeAt);
+      const locator = isPdfRef.current ? `page:${resumeAt}` : resumeAt;
+      latest.current = { fraction, locator };
+      if (!moved && !pending.current) return;
+      pending.current = { fraction, locator, at: new Date().toISOString() };
       clearTimeout(saveTimer.current);
-      saveTimer.current = window.setTimeout(() => {
-        api
-          .setProgress(bookId, fraction)
-          .then(onProgress)
-          .catch(() => {});
-      }, 1500);
+      saveTimer.current = window.setTimeout(() => flush(), 1500);
     },
-    [bookId, onProgress],
+    [bookId, flush],
   );
-  useEffect(() => () => clearTimeout(saveTimer.current), []);
+  useEffect(() => {
+    const hide = () => document.visibilityState === "hidden" && flush(true);
+    const leave = () => flush(true);
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", leave);
+      clearTimeout(saveTimer.current);
+      flush(true); // the reader was closed
+    };
+  }, [flush]);
+
+  // Another device may be further along: offer to jump there (#7).
+  const [jump, setJump] = useState<{ device: string; target: string } | null>(null);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -344,7 +408,10 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     };
   }, [onClose, tocOpen, marksOpen, menu, fitOpen, typeOpen]);
 
-  const start = at ?? store.get(bookId);
+  // Where to open: a link's own target, else this device's last spot, else (a device that has never
+  // opened it) the spot the server has from elsewhere.
+  const serverSpot = book?.locator ? (book.format === "pdf" ? book.locator.replace(/^page:/, "") : book.locator) : null;
+  const start = at ?? store.get(bookId) ?? serverSpot;
   // "p. 3 / 8" for pages, "42%" otherwise; while dragging, where it would land.
   const shown = scrub ?? where.fraction;
   const total = where.page?.pages;
@@ -492,6 +559,36 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         />
         <span className="reader__pct">{scrubLabel}</span>
       </footer>
+
+      {jump && (
+        <div className="reader__jump" role="status">
+          <span>Jump to where you left off on {jump.device}?</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              holdSave.current = false;
+              goRef.current(jump.target);
+              setJump(null);
+            }}
+          >
+            Jump
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              // Staying is a choice: this spot is now the latest one.
+              holdSave.current = false;
+              if (latest.current) pending.current = { ...latest.current, at: new Date().toISOString() };
+              setJump(null);
+              flush();
+            }}
+          >
+            Stay
+          </button>
+        </div>
+      )}
 
       {menu && (
         <SelectionMenu
