@@ -223,6 +223,16 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     },
     [format, setZoom],
   );
+  // The Fit menu closes on a press anywhere outside it and its button.
+  useEffect(() => {
+    if (!fitOpen) return;
+    const away = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-fit-menu], [data-fit-toggle]")) return;
+      setFitOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [fitOpen]);
   useEffect(() => {
     if (!READABLE.has(format)) return;
     document.addEventListener("keydown", zoomKey);
@@ -282,6 +292,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (menu) (setMenu(null), clearSel.current());
+      else if (fitOpen) setFitOpen(false);
       else if (marksOpen) setMarksOpen(false);
       else if (tocOpen) setTocOpen(false);
       else onClose();
@@ -293,7 +304,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       document.removeEventListener("keydown", key);
       document.documentElement.style.overflow = overflow;
     };
-  }, [onClose, tocOpen, marksOpen, menu]);
+  }, [onClose, tocOpen, marksOpen, menu, fitOpen]);
 
   const start = at ?? store.get(bookId);
   const pct = Math.round(where.fraction * 100);
@@ -331,7 +342,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
               {pageZoom(book.format) ? "+" : <span className="reader__a">A</span>}
             </button>
             {pageZoom(book.format) && (
-              <button type="button" className="icon-btn reader__fit-btn" onClick={() => setFitOpen((o) => !o)} aria-haspopup="menu" aria-expanded={fitOpen} aria-label="Fit options" title="Fit options (Cmd/Ctrl + 0 resets)">
+              <button type="button" className="icon-btn reader__fit-btn" data-fit-toggle onClick={() => setFitOpen((o) => !o)} aria-haspopup="menu" aria-expanded={fitOpen} aria-label="Fit options" title="Fit options (Cmd/Ctrl + 0 resets)">
                 Fit
               </button>
             )}
@@ -369,7 +380,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       </header>
 
       {fitOpen && book && pageZoom(book.format) && (
-        <div className="reader__fit" role="menu" aria-label="Fit options">
+        <div className="reader__fit" data-fit-menu role="menu" aria-label="Fit options">
           {(Object.keys(FIT_LABEL) as FitMode[]).map((m) => (
             <button key={m} type="button" role="menuitem" onClick={() => fit(m)}>
               {FIT_LABEL[m]}
