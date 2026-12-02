@@ -153,6 +153,8 @@ export interface LibraryOptions {
   background?: boolean;
   /** First wait before retrying Google Books lookups that were rate limited; doubles up to an hour. Default 1 minute. */
   googleRetryMs?: number;
+  /** Called for every newly indexed book (the per-book background job picks it up, #69). */
+  onBookAdded?: (id: string) => void;
 }
 
 /** "Recently added" covers this many days. */
@@ -267,6 +269,7 @@ export class Library {
     this.db.prepare("UPDATE books SET text_sample = ? WHERE id = ?").run(meta.sampleText ?? null, id);
     if (shelfId) this.addToShelf(shelfId, id);
     this.enqueue(id);
+    this.opts.onBookAdded?.(id);
     return toDto(this.getBook(id));
   }
 
