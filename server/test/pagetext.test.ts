@@ -40,6 +40,10 @@ test("page text: pending until extracted, then ranked pages with the match marke
 
     // Every word must be on the page; the last may be a prefix; case and accents don't matter.
     assert.deepEqual((await find(app, id, "FOX sugar")).hits.map((x) => x.page), [3]);
+    // A phrase finds the pages with the words together; with none, the pages that have all the words.
+    assert.deepEqual((await find(app, id, "lazy dog")).hits.map((x) => x.page), [1]);
+    assert.deepEqual((await find(app, id, "sugar leaf")).hits.map((x) => x.page), [2], "the words are on page 2, not together in that order");
+    assert.deepEqual((await find(app, id, "leaf sugar")).hits.map((x) => x.page), [2]);
     assert.deepEqual((await find(app, id, "photosyn")).hits.map((x) => x.page), [2]);
     assert.equal((await find(app, id, "zebra")).hits.length, 0);
     assert.equal((await find(app, id, '" * ')).hits.length, 0, "punctuation only matches nothing");

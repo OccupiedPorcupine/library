@@ -88,6 +88,12 @@ export function searchNotes(db: Db, opts: { q?: string; color?: string; bookId?:
   }));
 }
 
+/** "fast fox" as one FTS5 phrase whose last word may be a prefix: the words together, in order. */
+export function ftsPhrase(q: string): string | null {
+  const words = q.normalize("NFKC").match(/[\p{L}\p{N}]+/gu);
+  return words && words.length > 1 ? `"${words.slice(0, 12).join(" ")}"*` : null;
+}
+
 /** A page hit: the text before, the match itself and the text after (FTS5 marks the match with \u0001 \u0002). */
 export interface PageHit {
   page: number;
@@ -112,14 +118,20 @@ export function pageTextState(db: Db, bookId: string): "ready" | "pending" | "no
   return !s ? "pending" : s.with_text ? "ready" : "none";
 }
 
-/** Pages of one book that contain every word, best first. */
+/** Pages of one book with the phrase, else with every word, best first. */
 export function searchPages(db: Db, bookId: string, q: string, limit = 100): PageHit[] {
-  const match = ftsQuery(q);
-  if (!match) return [];
-  const rows = db
-    .prepare(`SELECT CAST(page AS INTEGER) AS page, ${SNIPPET} AS snip FROM page_text WHERE page_text MATCH ? AND book_id = ? ORDER BY rank LIMIT ?`)
-    .all(match, bookId, Math.min(limit, 300)) as { page: number; snip: string }[];
-  return rows.map((r) => toPageHit(r.page, r.snip));
+  const run = (match: string) =>
+    (
+      db
+        .prepare(`SELECT CAST(page AS INTEGER) AS page, ${SNIPPET} AS snip FROM page_text WHERE page_text MATCH ? AND book_id = ? ORDER BY rank LIMIT ?`)
+        .all(match, bookId, Math.min(limit, 300)) as { page: number; snip: string }[]
+    ).map((r) => toPageHit(r.page, r.snip));
+  const all = ftsQuery(q);
+  if (!all) return [];
+  // The phrase as typed comes first (what a reader looking for a passage means); with none, every word anywhere on the page.
+  const phrase = ftsPhrase(q);
+  const exact = phrase ? run(phrase) : [];
+  return exact.length ? exact : run(all);
 }
 
 export interface TextHit extends PageHit {
