@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { buildApp } from "../src/app.js";
 import { openDb, type BookRow } from "../src/db.js";
 import { BookJobs, type JobStep } from "../src/jobs.js";
-import { hasQpdf, linearizeStep } from "../src/linearize.js";
+import { hasQpdf, packPdfStep } from "../src/pdfPack.js";
 import { Library } from "../src/library.js";
 import { LocalStorage } from "../src/storage/local.js";
 import { signIn, testConfig } from "./helpers.js";
@@ -145,12 +147,12 @@ test("jobs: a book deleted while its job is queued is skipped", async () => {
   assert.deepEqual(calls, ["a.pdf"]);
 });
 
-test("linearize: rewrites a PDF, keeps its hash, bumps the file version and ETag", noQpdf.skip && !(await hasQpdf()) ? noQpdf : {}, async () => {
+test("pack: rewrites a PDF, keeps its hash, bumps the file version and ETag", noQpdf.skip && !(await hasQpdf()) ? noQpdf : {}, async () => {
   const { db, library, storage, cfg } = await setup();
   const original = samplePdf();
   const a = (await library.addBook("a.pdf", original)).book;
   const before = db.prepare("SELECT * FROM books WHERE id = ?").get(a.id) as BookRow;
-  const jobs = new BookJobs(db, storage, [linearizeStep], { gapMs: 0 });
+  const jobs = new BookJobs(db, storage, [packPdfStep], { gapMs: 0 });
   jobs.enqueue(a.id);
   await jobs.idle();
   const after = db.prepare("SELECT * FROM books WHERE id = ?").get(a.id) as BookRow;
@@ -158,7 +160,7 @@ test("linearize: rewrites a PDF, keeps its hash, bumps the file version and ETag
   assert.equal(after.file_version, before.file_version + 1);
   const stored = fs.readFileSync(path.join(cfg.storage.localPath!, after.file_key));
   assert.equal(after.file_size, stored.length);
-  assert.ok(stored.subarray(0, 1024).includes("/Linearized"));
+  assert.ok(stored.includes("/Type /ObjStm"), "page objects are packed into object streams");
   const row = db.prepare("SELECT result FROM book_jobs WHERE book_id = ?").get(a.id) as { result: string };
   assert.match(row.result, /^done/);
   // Uploading the original again is still recognised as a duplicate.
@@ -169,20 +171,38 @@ test("linearize: rewrites a PDF, keeps its hash, bumps the file version and ETag
   assert.equal((db.prepare("SELECT file_version FROM books WHERE id = ?").get(a.id) as BookRow).file_version, after.file_version);
 });
 
-test("linearize: leaves an already linearized file alone", noQpdf.skip && !(await hasQpdf()) ? noQpdf : {}, async () => {
+test("pack: leaves an already packed file alone", noQpdf.skip && !(await hasQpdf()) ? noQpdf : {}, async () => {
   const { db, library, storage } = await setup();
   const a = (await library.addBook("a.pdf", samplePdf())).book;
-  const jobs = new BookJobs(db, storage, [linearizeStep], { gapMs: 0 });
+  const jobs = new BookJobs(db, storage, [packPdfStep], { gapMs: 0 });
   jobs.enqueue(a.id);
   await jobs.idle();
   const v = (db.prepare("SELECT file_version FROM books WHERE id = ?").get(a.id) as BookRow).file_version;
-  // Pretend the step ran at an older version: it runs again but finds the file already linearized.
+  // Pretend the step ran at an older version: it runs again but finds the file already packed.
   db.prepare("DELETE FROM book_jobs").run();
   jobs.enqueue(a.id);
   await jobs.idle();
   assert.equal((db.prepare("SELECT file_version FROM books WHERE id = ?").get(a.id) as BookRow).file_version, v);
   const row = db.prepare("SELECT result FROM book_jobs WHERE book_id = ?").get(a.id) as { result: string };
-  assert.equal(row.result, "skipped: already linearized");
+  assert.equal(row.result, "skipped: already packed");
+});
+
+test("pack: a linearized PDF is repacked (linearized files are slow for pdf.js)", noQpdf.skip && !(await hasQpdf()) ? noQpdf : {}, async () => {
+  const { db, library, storage, cfg } = await setup();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lin-"));
+  fs.writeFileSync(path.join(dir, "in.pdf"), samplePdf());
+  execFileSync("qpdf", ["--linearize", path.join(dir, "in.pdf"), path.join(dir, "lin.pdf")]);
+  const lin = fs.readFileSync(path.join(dir, "lin.pdf"));
+  assert.ok(lin.subarray(0, 1024).includes("/Linearized"));
+  const a = (await library.addBook("lin.pdf", lin)).book;
+  const jobs = new BookJobs(db, storage, [packPdfStep], { gapMs: 0 });
+  jobs.enqueue(a.id);
+  await jobs.idle();
+  const row = db.prepare("SELECT * FROM books WHERE id = ?").get(a.id) as BookRow;
+  const stored = fs.readFileSync(path.join(cfg.storage.localPath!, row.file_key));
+  assert.ok(!stored.subarray(0, 1024).includes("/Linearized"));
+  assert.ok(stored.includes("/Type /ObjStm"));
+  assert.equal(row.file_version, 2);
 });
 
 test("book file route: ETag, 304, If-Range, ranges and HEAD", async () => {

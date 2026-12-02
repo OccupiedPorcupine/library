@@ -36,28 +36,37 @@ function qpdf(args: string[]): Promise<{ code: number; out: string }> {
   });
 }
 
+/** Linearized files (Fast Web View) keep each page's objects spread through the file; see packPdfStep. */
 const isLinearized = (data: Buffer) => data.subarray(0, 1024).includes("/Linearized");
+/** True if the file already stores its page tree in object streams (the part that matters, see packPdfStep). */
+const isPacked = (data: Buffer) => !isLinearized(data) && (data.includes("/Type /ObjStm") || data.includes("/Type/ObjStm"));
 
 /**
- * Step 1 of the per-book job (#69): rearrange the PDF so a reader can show the first page after
- * downloading only the start of the file (linearize), and pack its internal objects tightly
- * (object streams, flate recompressed at the highest level). Lossless only: images are never
- * resampled or re-encoded, pages, text positions and page numbers stay the same.
+ * Step 1 of the per-book job (#69): pack the PDF's internal objects tightly (object streams, flate
+ * recompressed at the highest level). Lossless only: images are never resampled or re-encoded; pages,
+ * text positions and page numbers stay the same.
+ *
+ * Why not `--linearize` (the plan in #69)? Measured with pdf.js, which checks the last page's
+ * dictionary when it opens a file: in a PDF whose pages are listed in one flat array (very common for
+ * scans), every page dictionary has to be read. A linearized file keeps them uncompressed and spread
+ * through the file, next to each page's images, so pdf.js fetched the whole book (45 MB) to show
+ * page 1. With the page dictionaries packed together in object streams and no linearization it
+ * needs about 2 MB (see the PR). So: pack, don't linearize; a linearized input is repacked too.
  *
  * The result is written to a temp file, checked with `qpdf --check`, must have the same page count,
- * and only then replaces the stored file. Encrypted and already-linearized files are left alone.
+ * and only then replaces the stored file. Encrypted files are left alone.
  */
-export const linearizeStep: JobStep = {
-  name: "linearize",
+export const packPdfStep: JobStep = {
+  name: "pack",
   version: 1,
   appliesTo: (b) => b.format === "pdf",
   async run(ctx) {
     if (!(await hasQpdf())) {
-      if (!warned) (warned = true), ctx.log("qpdf is not installed: skipping PDF linearizing");
+      if (!warned) (warned = true), ctx.log("qpdf is not installed: skipping PDF packing");
       return { status: "unavailable" };
     }
     const original = await ctx.read();
-    if (isLinearized(original)) return { status: "skipped", note: "already linearized" };
+    if (isPacked(original)) return { status: "skipped", note: "already packed" };
 
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "library-qpdf-"));
     try {
@@ -72,7 +81,7 @@ export const linearizeStep: JobStep = {
       if (pagesBefore.code !== 0) return { status: "skipped", note: "unreadable" };
 
       // Exit 3 means "done, with warnings"; the check below decides whether the result is sound.
-      const run = await qpdf(["--linearize", "--object-streams=generate", "--recompress-flate", "--compression-level=9", inFile, outFile]);
+      const run = await qpdf(["--object-streams=generate", "--recompress-flate", "--compression-level=9", inFile, outFile]);
       if (run.code !== 0 && run.code !== 3) return { status: "skipped", note: `qpdf failed: ${run.out.split("\n")[0]}` };
       const check = await qpdf(["--check", outFile]);
       if (check.code !== 0) return { status: "skipped", note: "result failed qpdf --check" };
