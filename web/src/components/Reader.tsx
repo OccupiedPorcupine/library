@@ -1210,6 +1210,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   const pagedRef = useRef(paged);
   pagedRef.current = paged;
   const pagedSync = useRef<(() => void) | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
   const dirRef = useRef<1 | -1>(1);
 
   useEffect(() => {
@@ -1584,8 +1585,107 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     return () => (root.removeEventListener("scroll", onScroll), cancelAnimationFrame(raf));
   }, [doc, paged, report, snapshot]);
 
-  // Keys turn pages: arrows, PageUp/PageDown, space.
-  const turnPage = useCallback((side: -1 | 1) => showPage(curRef.current + side), [showPage]);
+  // Turning slides the pages (like the EPUB reader's "animated" mode); a drag follows the finger.
+  const moveTimer = useRef(0);
+  const moving = useCallback((on: boolean, ms = 0) => {
+    const w = wrapRef.current;
+    if (!w) return;
+    clearTimeout(moveTimer.current);
+    if (on) w.dataset.moving = "";
+    if (!on)
+      moveTimer.current = window.setTimeout(() => {
+        delete w.dataset.moving;
+        delete w.dataset.anim;
+      }, ms);
+  }, []);
+  const turnPage = useCallback(
+    (side: -1 | 1) => {
+      if (reducedMotion()) return showPage(curRef.current + side);
+      const w = wrapRef.current;
+      if (w) w.dataset.anim = "";
+      moving(true);
+      showPage(curRef.current + side);
+      moving(false, 320);
+    },
+    [showPage, moving],
+  );
+
+  // Zoomed in, the page pans first; a turn only starts from its edge (swipe again to turn).
+  const atEdge = useCallback((side: -1 | 1) => {
+    const sc = scrollRef.current;
+    if (!sc) return true;
+    return side > 0 ? sc.scrollLeft >= sc.scrollWidth - sc.clientWidth - 1 : sc.scrollLeft <= 1;
+  }, []);
+
+  useEffect(() => {
+    const w = wrapRef.current;
+    const sc = scrollRef.current;
+    const pages = pagesRef.current;
+    if (!paged || !doc || !w || !sc || !pages) return;
+    // Two-finger sideways trackpad swipe, the same logic as the EPUB reader.
+    const swipe = wheelSwipe(turnPage, atEdge);
+    w.addEventListener("wheel", swipe, { passive: false });
+    // One finger: at the page edge a sideways drag follows the finger and turns on release.
+    let sx = 0;
+    let sy = 0;
+    let t0 = 0;
+    let mode: "idle" | "drag" | "native" = "native";
+    let edge: { l: boolean; r: boolean } = { l: false, r: false };
+    const ok = (side: -1 | 1) => curRef.current + side >= 1 && curRef.current + side <= doc.numPages;
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return void (mode = "native");
+      sx = e.touches[0]!.clientX;
+      sy = e.touches[0]!.clientY;
+      t0 = performance.now();
+      edge = { l: atEdge(-1), r: atEdge(1) };
+      mode = "idle";
+      delete w.dataset.anim;
+    };
+    const move = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        if (mode === "drag") pages.style.removeProperty("--drag");
+        return void (mode = "native");
+      }
+      if (mode === "native") return;
+      const dx = e.touches[0]!.clientX - sx;
+      const dy = e.touches[0]!.clientY - sy;
+      if (mode === "idle") {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        const side: -1 | 1 = dx < 0 ? 1 : -1;
+        const at = side > 0 ? edge.r : edge.l;
+        if (Math.abs(dx) > Math.abs(dy) * 1.2 && at && ok(side)) {
+          mode = "drag";
+          moving(true);
+        } else return void (mode = "native");
+      }
+      if (e.cancelable) e.preventDefault();
+      pages.style.setProperty("--drag", `${dx}px`);
+    };
+    const end = (e: TouchEvent) => {
+      if (mode !== "drag") return;
+      mode = "native";
+      const dx = (e.changedTouches[0]?.clientX ?? sx) - sx;
+      const fast = Math.abs(dx) / Math.max(1, performance.now() - t0) > 0.4 && Math.abs(dx) > 30;
+      const side: -1 | 1 = dx < 0 ? 1 : -1;
+      w.dataset.anim = "";
+      pages.style.removeProperty("--drag");
+      if ((Math.abs(dx) > sc.clientWidth * 0.25 || fast) && ok(side)) showPage(curRef.current + side);
+      moving(false, 320);
+    };
+    w.addEventListener("touchstart", start, { passive: true });
+    w.addEventListener("touchmove", move, { passive: false });
+    w.addEventListener("touchend", end);
+    w.addEventListener("touchcancel", end);
+    return () => {
+      w.removeEventListener("wheel", swipe);
+      w.removeEventListener("touchstart", start);
+      w.removeEventListener("touchmove", move);
+      w.removeEventListener("touchend", end);
+      w.removeEventListener("touchcancel", end);
+    };
+  }, [paged, doc, turnPage, atEdge, showPage, moving]);
+
+  // Keys turn pages: arrows, PageUp/PageDown, space. Zoomed in, they pan until the page's edge.
   useEffect(() => {
     if (!paged || !doc) return;
     const onKey = (e: KeyboardEvent) => {
@@ -1593,12 +1693,23 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, .reader__toc, [role=menu]")) return;
       // A focused button keeps its own space/enter.
       if (e.key === " " && e.target instanceof HTMLElement && e.target.closest("button")) return;
-      if (e.key === "ArrowLeft" || e.key === "PageUp" || (e.key === " " && e.shiftKey)) (e.preventDefault(), turnPage(-1));
-      else if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") (e.preventDefault(), turnPage(1));
+      const sc = scrollRef.current;
+      const tall = !!sc && sc.scrollHeight > sc.clientHeight + 1;
+      const page = e.key === "PageUp" || e.key === "PageDown" || e.key === " ";
+      // A page taller than the screen scrolls with PageUp/PageDown/space before it turns.
+      if (page && tall && sc) {
+        const up = e.key === "PageUp" || (e.key === " " && e.shiftKey);
+        const atEnd = up ? sc.scrollTop <= 1 : sc.scrollTop >= sc.scrollHeight - sc.clientHeight - 1;
+        if (!atEnd) return;
+      }
+      const side: -1 | 1 | 0 = e.key === "ArrowLeft" || e.key === "PageUp" || (e.key === " " && e.shiftKey) ? -1 : e.key === "ArrowRight" || e.key === "PageDown" || e.key === " " ? 1 : 0;
+      if (!side || (!page && !atEdge(side))) return;
+      e.preventDefault();
+      turnPage(side);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [paged, doc, turnPage]);
+  }, [paged, doc, turnPage, atEdge]);
 
   // While pinching, the pages scale around the fingers (relative to the page column).
   const previewOrigin = (): string => {
@@ -1613,7 +1724,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   };
 
   return (
-    <div className="reader__paged">
+    <div className="reader__paged" ref={wrapRef}>
       <div className="reader__scroll" ref={scrollRef} data-paged={paged ? "" : undefined}>
         <div
           className="pdf-pages"
@@ -1627,7 +1738,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
               const n = i + 1;
               const near = Math.abs(n - cur) <= 1;
               const slot: React.CSSProperties = paged
-                ? { width, aspectRatio: `1 / ${ratio}`, position: n === cur ? "relative" : "absolute", top: 0, left: 0, display: near ? undefined : "none", transform: `translateX(${(n - cur) * (width + 18)}px)` }
+                ? { width, aspectRatio: `1 / ${ratio}`, position: n === cur ? "relative" : "absolute", top: 0, left: 0, display: near ? undefined : "none", transform: `translateX(calc(${(n - cur) * (width + 18)}px + var(--drag, 0px)))` }
                 : { width, aspectRatio: `1 / ${ratio}` };
               return <div key={i} className="pdf-page" data-page={n} style={slot} />;
             })}
