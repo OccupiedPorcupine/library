@@ -8,6 +8,8 @@ export interface Book {
   spineColor: string;
   progress: number;
   finishedAt: string | null;
+  /** When the reading position was last saved (null if never read). */
+  progressUpdatedAt?: string | null;
   addedAt: string;
   /** Page count when known (from metadata); used for spine thickness. */
   pageCount?: number | null;
@@ -25,6 +27,9 @@ export interface TocEntry {
 export type FieldSource = "filename" | "file" | "estimate" | "ai" | "openlibrary" | "googlebooks" | "user";
 
 export interface BookDetail extends Book {
+  /** Where to resume (CFI, or "page:N" for PDFs) and the device that saved it. */
+  locator?: string | null;
+  progressDevice?: string | null;
   subtitle: string | null;
   series: string | null;
   seriesIndex: number | null;
@@ -209,11 +214,20 @@ export const api = {
       if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
     }),
 
-  setProgress: (id: string, progress: number) =>
+  /** `keepalive` lets the request finish while the page is closing (a tab hidden or shut). */
+  setProgress: (id: string, progress: number, extra: { locator?: string; device?: string; at?: string } = {}, keepalive = false) =>
     fetch(`/api/books/${id}/progress`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ progress }),
+      body: JSON.stringify({ progress, ...extra }),
+      keepalive,
+    }).then((r) => json<Book>(r)),
+
+  setFinished: (id: string, finished: boolean, device?: string) =>
+    fetch(`/api/books/${id}/finished`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ finished, device }),
     }).then((r) => json<Book>(r)),
 
   fileUrl: (id: string) => `/api/books/${id}/file`,
