@@ -191,6 +191,21 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (book_id, step)
   );
   `,
+  // PDF page text (#70): one FTS5 row per page, filled by the `page-text` job step, and a status row
+  // per book so "not extracted yet" and "no text layer" can be told apart.
+  `
+  CREATE VIRTUAL TABLE page_text USING fts5(
+    book_id UNINDEXED, page UNINDEXED, text,
+    tokenize = 'unicode61 remove_diacritics 2'
+  );
+  CREATE TABLE page_text_status (
+    book_id   TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    pages     INTEGER NOT NULL,
+    with_text INTEGER NOT NULL,
+    at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE TRIGGER page_text_del AFTER DELETE ON books BEGIN DELETE FROM page_text WHERE book_id = OLD.id; END;
+  `,
 ];
 
 /**
