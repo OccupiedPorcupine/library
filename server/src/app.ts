@@ -12,6 +12,8 @@ import { openDb } from "./db.js";
 import { CONTENT_TYPES } from "./formats/index.js";
 import { HttpError, Library, type MetadataPatch } from "./library.js";
 import { createStorage, type Storage } from "./storage/index.js";
+import { BookJobs } from "./jobs.js";
+import { BOOK_STEPS } from "./jobSteps.js";
 
 export async function buildApp(
   config: Config,
@@ -21,7 +23,12 @@ export async function buildApp(
   const storage = opts.storage ?? createStorage(config.storage);
   await storage.check();
   const db = openDb(config.dbPath);
+  // The per-book background job (#69): uploads run straight away, existing books are queued at startup.
+  const jobs = new BookJobs(db, storage, BOOK_STEPS, {
+    log: (msg, err) => (err ? app.log.warn({ err }, msg) : app.log.info(msg)),
+  });
   const library = new Library(db, storage, {
+    onBookAdded: (id) => opts.background !== false && jobs.enqueue(id),
     online: config.metadataOnline,
     onlineOptions: { googleBooksKey: config.googleBooksApiKey, fetch: opts.fetch },
     ai: { ...config.openai, fetch: opts.fetch },
@@ -30,10 +37,14 @@ export async function buildApp(
     log: (msg, err) => app.log.warn({ err }, msg),
   });
   app.addHook("onClose", async () => {
+    await jobs.close();
     library.close();
     db.close();
   });
-  app.addHook("onReady", async () => void library.resumeQueue().catch((e) => app.log.error(e)));
+  app.addHook("onReady", async () => {
+    void library.resumeQueue().catch((e) => app.log.error(e));
+    if (opts.background !== false) jobs.resume();
+  });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
     const status = err instanceof HttpError ? err.statusCode : (err.statusCode ?? 500);
@@ -113,15 +124,24 @@ export async function buildApp(
   });
 
   // Streams the book file with HTTP range support (needed by pdf.js and for big files).
+  // The ETag is the content hash of the original upload plus the file version, so it changes when the
+  // file is rewritten (#69). "private" keeps shared caches (Cloudflare) from storing it: it's behind a login.
   app.get<{ Params: { id: string } }>("/api/books/:id/file", async (req, reply) => {
     const book = library.getBook(req.params.id);
     const type = CONTENT_TYPES[book.format];
     const total = book.file_size;
+    const etag = `"${book.file_hash}-${book.file_version}"`;
+    reply.header("ETag", etag);
+    if (req.headers["if-none-match"]?.split(",").some((t) => t.trim().replace(/^W\//, "") === etag)) {
+      return reply.status(304).header("Cache-Control", "private, max-age=31536000, immutable").send();
+    }
     reply.header("Accept-Ranges", "bytes");
     reply.header("Content-Type", type);
     reply.header("Cache-Control", "private, max-age=31536000, immutable");
     reply.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(book.file_name)}`);
-    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+    // A range is only honoured if the client's copy is this version (If-Range); otherwise send it all.
+    const ifRange = req.headers["if-range"];
+    const m = ifRange && ifRange !== etag ? null : /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
     if (m && (m[1] || m[2])) {
       let start = m[1] ? Number(m[1]) : total - Number(m[2]);
       let end = m[1] && m[2] ? Number(m[2]) : total - 1;
