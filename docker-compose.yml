@@ -1,7 +1,7 @@
 services:
   library:
-    build: .
-    image: library:latest
+    # Published by CI on every merge to main. For a local build use docker-compose.build.yml.
+    image: ghcr.io/occupiedporcupine/library:latest
     restart: unless-stopped
     env_file:
       - path: .env
