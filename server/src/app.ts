@@ -5,6 +5,7 @@ import Fastify from "fastify";
 import fs from "node:fs";
 import type { Config } from "./config.js";
 import { registerAuth } from "./auth.js";
+import { registerSearchRoutes } from "./search.js";
 import { registerTagRoutes } from "./tags.js";
 import { registerAnnotationRoutes } from "./annotations.js";
 import { openDb } from "./db.js";
@@ -51,6 +52,7 @@ export async function buildApp(
   // Highlights, notes and bookmarks (#48).
   registerAnnotationRoutes(app, db);
   registerTagRoutes(app, db);
+  registerSearchRoutes(app, db);
 
   app.post("/api/library/scan", async () => library.scan());
 
