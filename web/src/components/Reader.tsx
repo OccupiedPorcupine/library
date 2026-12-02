@@ -1179,7 +1179,8 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
         const loc = (e as CustomEvent<{ fraction: number; cfi: string; tocItem?: { label: string }; section?: { current: number; total: number } }>).detail;
         cbzIndex.current = loc.section?.current ?? 0;
         remoteBook?.prefetch?.(cbzIndex.current);
-        onReady();
+        // Comics are ready when their picture is drawn (below), not when the page is located.
+        if (book.format !== "cbz") onReady();
         onReport(loc.fraction ?? 0, loc.cfi, loc.tocItem?.label?.trim(), book.format === "cbz" && loc.section ? { page: loc.section.current + 1, pages: loc.section.total } : undefined);
         // Pages within a chapter slide in the renderer itself; a new chapter is a fresh page,
         // so slide that in from the side the reader turned towards.
@@ -1203,6 +1204,12 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
       // don't reach the document's own listeners).
       view.addEventListener("load", (e) => {
         const doc = (e as CustomEvent<{ doc: Document }>).detail.doc;
+        if (book.format === "cbz") {
+          const img = doc.querySelector("img");
+          const drawn = () => requestAnimationFrame(() => requestAnimationFrame(onReady));
+          if (img?.complete && img.naturalWidth) drawn();
+          else img?.addEventListener("load", drawn, { once: true });
+        }
         doc.addEventListener("keydown", pageKeys);
         doc.addEventListener("wheel", swipe, { passive: false });
         // Pinch points are relative to the page frame; the reader wants them on screen.
