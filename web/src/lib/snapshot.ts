@@ -9,12 +9,12 @@
 
 /** What an engine hands over: the pixels or markup of what's on screen, and the size of the stage it was taken in. */
 export interface Capture {
-  kind: "image" | "html" | "comic";
+  kind: "image" | "html";
   /** The stage (reader area) size in CSS pixels. A snapshot is only valid for the same size. */
   w: number;
   h: number;
-  /** image / comic: a WebP; html: text of the visible page. */
-  blob?: Blob | null;
+  /** image: a WebP of the stage; html: the visible text of a reflowable page. */
+  blob?: Blob | null | Promise<Blob | null>;
   html?: string;
 }
 
@@ -26,8 +26,12 @@ export interface Snapshot {
   /** Theme, size, mode: everything that changes how the page looks. */
   key: string;
   kind: Capture["kind"];
+  /** The stage's box inside the reader, and the reader's own size: a snapshot only fits the same window. */
   w: number;
   h: number;
+  top: number;
+  vw: number;
+  vh: number;
   blob?: Blob;
   html?: string;
   savedAt: number;
