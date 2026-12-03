@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { setShelfKept } from "../lib/autoKeep";
+import { useAutoPrefs } from "../lib/devicePrefs";
 
 interface Props {
   shelves: { id: string; name: string; count: number }[];
@@ -11,6 +13,7 @@ interface Props {
 /** Rename, reorder (drag the handle or use the arrows), add and delete shelves. */
 export function ShelfEditor({ shelves, onClose, onChanged, onToast }: Props) {
   const [order, setOrder] = useState(shelves);
+  const prefs = useAutoPrefs();
   const [confirm, setConfirm] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const listRef = useRef<HTMLOListElement>(null);
@@ -152,6 +155,10 @@ export function ShelfEditor({ shelves, onClose, onChanged, onToast }: Props) {
                 onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
               />
               <span className="editor__count">{s.count}</span>
+              <label className="editor__keep" title="Download every book on this shelf to this device, and new ones as they are added">
+                <input type="checkbox" role="switch" className="switch" aria-label={`Keep ${s.name} downloaded`} checked={prefs.shelves.includes(s.id)} onChange={(e) => setShelfKept(s.id, e.target.checked)} />
+                Keep downloaded
+              </label>
               {confirm === s.id ? (
                 <span className="editor__confirm">
                   <button type="button" className="btn btn--danger" onClick={() => void remove(s.id)}>
