@@ -3240,3 +3240,173 @@ button.toc__row:focus-visible .toc__go {
 .urow.is-cancelled .urow__meter {
   display: none;
 }
+.reader__fit .reader__fit-toggle {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.reader__fit .reader__fit-toggle span {
+  color: var(--ink-faint);
+}
+
+/* Page thumbnails strip (#6). The footer wraps so the strip gets a row of its own. */
+/* The reader's grid column must not grow to the strip's full length: it scrolls inside. */
+.reader {
+  grid-template-columns: minmax(0, 1fr);
+}
+.reader__foot {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.reader__strip-btn {
+  width: 30px;
+  height: 30px;
+}
+.reader__strip-btn[aria-pressed="true"] {
+  background: var(--hairline);
+}
+.thumbs {
+  display: flex;
+  flex: 1 0 100%;
+  min-width: 0;
+  max-width: 100%;
+  gap: 8px;
+  padding: 4px 2px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+.thumbs__page {
+  position: relative;
+  flex: none;
+  width: 56px;
+  aspect-ratio: 2 / 3;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: var(--surface-inset);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  overflow: hidden;
+  scroll-snap-align: center;
+}
+.thumbs__page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+.thumbs__page.is-current {
+  border-color: var(--glow);
+}
+.thumbs__n {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+/* The same recolouring as the pages themselves. */
+.reader[data-reader-theme="dark"] .thumbs--pdf img {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+.reader[data-reader-theme="black"] .thumbs--pdf img {
+  filter: invert(0.94) hue-rotate(180deg) brightness(0.85);
+}
+.reader[data-reader-theme="sepia"] .thumbs--pdf img {
+  filter: sepia(0.45) saturate(0.9) brightness(0.97);
+}
+.reader[data-reader-theme="dark"] .thumbs--cbz img {
+  filter: brightness(0.7);
+}
+.reader[data-reader-theme="black"] .thumbs--cbz img {
+  filter: brightness(0.45);
+}
+
+/* Zoom (#67): we restore the scroll position ourselves, so the browser mustn't also adjust it. */
+.reader__scroll {
+  overflow-anchor: none;
+}
+/* Button and key zoom steps glide to their size; a pinch follows the fingers directly. */
+.pdf-pages[data-smooth] {
+  transition: transform 120ms ease-out;
+}
+/* Between a zoom and the sharp re-render the old canvas is stretched; its text layer is sized for
+   the old zoom, so it stays out of sight until the new one lands. */
+.pdf-page.is-stale .textLayer {
+  visibility: hidden;
+}
+
+/* Paged PDFs (#68): one page in the flow, its neighbours stacked beside it and pre-drawn. */
+.pdf-pages[data-paged] {
+  display: block;
+  position: relative;
+  width: max-content;
+  margin: 0 auto;
+  overflow: clip;
+}
+/* Slide between pages (#68): pages glide on a turn and follow a finger on a drag. While moving,
+   the neighbours show and the reader doesn't scroll under them. */
+.reader__paged[data-anim] .pdf-page {
+  transition: transform 280ms cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+.reader__paged[data-moving] .reader__scroll {
+  overflow: hidden;
+}
+.reader__paged[data-moving] .pdf-pages[data-paged] {
+  overflow: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader__paged[data-anim] .pdf-page {
+    transition: none;
+  }
+}
+
+/* The search words on a PDF page (#70), painted over the page's text layer. */
+::highlight(pdf-search) {
+  background-color: rgba(255, 196, 0, 0.55);
+  color: transparent;
+}
+
+/* "In the text" results in library search (#70). */
+.texthits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.texthit {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+.texthit:hover {
+  background: var(--surface-raised);
+}
+.texthit__where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85em;
+  color: var(--ink-soft);
+}
+.texthit__text {
+  font-size: 0.95em;
+}
+.texthit mark {
+  background: rgba(255, 196, 0, 0.4);
+  color: inherit;
+}

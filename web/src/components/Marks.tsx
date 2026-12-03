@@ -220,6 +220,15 @@ export function BookmarkIcon({ filled = false }: { filled?: boolean }) {
   );
 }
 
+export function ThumbsIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>
+      <rect x="1.5" y="2.5" width="5" height="11" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <rect x="9.5" y="2.5" width="5" height="11" rx="1" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
 export function SearchIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden>

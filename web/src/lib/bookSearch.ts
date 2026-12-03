@@ -13,8 +13,10 @@ export interface SearchHit {
 
 export interface BookSearcher {
   /** Find `query`, reporting hits and progress (0 to 1) as it goes; stops quietly once `cancelled()`. */
-  run(query: string, onHits: (hits: SearchHit[]) => void, onProgress: (fraction: number) => void, cancelled: () => boolean): Promise<void>;
+  run(query: string, onHits: (hits: SearchHit[]) => void, onProgress: (fraction: number) => void, cancelled: () => boolean): Promise<void | { note: string }>;
   go(hit: SearchHit): void;
+  /** Highlight the words of `query` on the pages as they are drawn; null removes them (PDFs, #70). */
+  mark?(query: string | null): void;
   /** Remove the highlights a search left in the book. */
   clear(): void;
 }

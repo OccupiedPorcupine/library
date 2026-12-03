@@ -1,0 +1,11 @@
+[Unit]
+Description=Update the library app to the latest published image
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/library-update
+# Waiting for the health check can take a few minutes.
+TimeoutStartSec=15min

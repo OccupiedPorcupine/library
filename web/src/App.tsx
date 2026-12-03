@@ -2,7 +2,8 @@ import { ContinueReading } from "./components/ContinueReading";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { uploads } from "./lib/uploads";
 import { NoteList, noteTarget } from "./components/NoteList";
-import type { NoteHit } from "./lib/api";
+import { TextHits } from "./components/TextHits";
+import type { NoteHit, TextHit } from "./lib/api";
 
 const NotesPanel = lazy(() => import("./components/NotesPanel"));
 const UploadPanel = lazy(() => import("./components/UploadPanel"));
@@ -55,7 +56,7 @@ export function App() {
   // Server search (ranked, prefix-matching). Until it answers, the instant client filter below is used.
   const q = deferredQuery.trim();
   const searchKey = `${q}|${format}|${status}`;
-  const [hits, setHits] = useState<{ key: string; books: Book[]; notes: NoteHit[] } | null>(null);
+  const [hits, setHits] = useState<{ key: string; books: Book[]; notes: NoteHit[]; text?: TextHit[] } | null>(null);
   useEffect(() => {
     if (!q && !format && !status) return void setHits(null);
     const ctl = new AbortController();
@@ -435,6 +436,12 @@ export function App() {
               ))}
               {shelves.length === 0 && <p className="notice">No books match{q ? ` “${q}”` : " these filters"}.</p>}
             </div>
+            {q && answer && answer.text && answer.text.length > 0 && (
+              <section className="search-notes" aria-label="Matching text">
+                <h2>In the text</h2>
+                <TextHits hits={answer.text} onOpen={(h) => openReader(h.book.id, String(h.page))} />
+              </section>
+            )}
             {q && answer && answer.notes.length > 0 && (
               <section className="search-notes" aria-label="Matching notes">
                 <h2>In your notes</h2>

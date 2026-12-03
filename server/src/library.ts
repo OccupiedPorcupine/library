@@ -165,6 +165,8 @@ export interface LibraryOptions {
   googleRetryMs?: number;
   /** Called for every newly indexed book (the per-book background job picks it up, #69). */
   onBookAdded?: (id: string) => void;
+  /** Called after a book is deleted, to remove anything derived from it (page previews, #72). */
+  onBookDeleted?: (id: string) => Promise<void> | void;
 }
 
 /** "Recently added" covers this many days. */
@@ -927,6 +929,7 @@ export class Library {
     this.db.prepare("DELETE FROM books WHERE id = ?").run(id);
     await this.storage.delete(b.file_key);
     if (b.cover_key) await this.storage.delete(b.cover_key);
+    await Promise.resolve(this.opts.onBookDeleted?.(id)).catch((e) => this.opts.log?.("removing derived files", e));
   }
 
   /**

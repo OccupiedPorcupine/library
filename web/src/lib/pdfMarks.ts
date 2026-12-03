@@ -173,3 +173,56 @@ export function watchPdfSelection(root: HTMLElement, bridge: () => MarksBridge, 
     root.removeEventListener("pointerdown", onDown);
   };
 }
+
+/** The words a search looks for, as the server's index sees them. */
+export const searchWords = (q: string) => (q.normalize("NFKC").match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 12).map((w) => w.toLowerCase());
+
+const isWordChar = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
+
+/** Ranges over every occurrence of the words (at the start of a word) in a page's text layer. */
+export function searchRanges(layer: HTMLElement, words: string[]): Range[] {
+  const nodes: Text[] = [];
+  const starts: number[] = [];
+  let text = "";
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    starts.push(text.length);
+    text += (n as Text).data;
+    nodes.push(n as Text);
+  }
+  const hay = text.toLowerCase();
+  const at = (pos: number) => {
+    let i = starts.length - 1;
+    while (i > 0 && starts[i]! > pos) i--;
+    return { node: nodes[i]!, offset: pos - starts[i]! };
+  };
+  const out: Range[] = [];
+  for (const w of words) {
+    for (let i = hay.indexOf(w); i > -1 && out.length < 500; i = hay.indexOf(w, i + 1)) {
+      if (isWordChar(hay[i - 1])) continue;
+      const a = at(i);
+      const b = at(i + w.length - 1);
+      const r = document.createRange();
+      r.setStart(a.node, Math.min(a.offset, a.node.length));
+      r.setEnd(b.node, Math.min(b.offset + 1, b.node.length));
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+type HighlightRegistry = { set(name: string, h: unknown): void; delete(name: string): void };
+const registry = (): HighlightRegistry | null => (typeof CSS !== "undefined" ? ((CSS as unknown as { highlights?: HighlightRegistry }).highlights ?? null) : null);
+
+/**
+ * Paints the search words on every page text layer in `root`, with the CSS Custom Highlight API (where
+ * the browser has it). `words` empty removes them.
+ */
+export function paintSearch(root: HTMLElement, words: string[]) {
+  const reg = registry();
+  const HL = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+  if (!reg || !HL) return;
+  if (!words.length) return reg.delete("pdf-search");
+  const ranges = [...root.querySelectorAll<HTMLElement>(".pdf-page .textLayer")].flatMap((l) => searchRanges(l, words));
+  reg.set("pdf-search", new HL(...ranges));
+}
