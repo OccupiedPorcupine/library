@@ -10,7 +10,7 @@ import { wheelSwipe } from "../lib/wheelSwipe";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
-import { drawPdfMarks, textLayer, watchPdfSelection } from "../lib/pdfMarks";
+import { drawPdfMarks, paintSearch, searchWords, textLayer, watchPdfSelection } from "../lib/pdfMarks";
 import { ReaderSearch } from "./ReaderSearch";
 import { serial, ThumbStrip, type ThumbSource } from "./ThumbStrip";
 import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu, ThumbsIcon } from "./Marks";
@@ -216,6 +216,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [sstate, setSstate] = useState<"idle" | "searching" | "done">("idle");
   const [sprog, setSprog] = useState(0);
+  const [snote, setSnote] = useState<string | null>(null);
   const searchRef = useRef<BookSearcher | null>(null);
   // Page thumbnails strip, for PDFs and comics (#6).
   const thumbRef = useRef<ThumbSource | null>(null);
@@ -383,6 +384,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     const t = window.setTimeout(() => {
       const s = searchRef.current;
       if (!s) return setSstate("idle");
+      s.mark?.(q);
       void s
         .run(
           q,
@@ -391,7 +393,11 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
           () => id !== searchRun.current,
         )
         .catch(() => {})
-        .then(() => id === searchRun.current && setSstate("done"));
+        .then((r) => {
+          if (id !== searchRun.current) return;
+          setSnote(r && typeof r === "object" && "note" in r ? r.note : null);
+          setSstate("done");
+        });
     }, 350);
     return () => clearTimeout(t);
   }, [sq]);
@@ -670,7 +676,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         </div>
       )}
 
-      {searchOpen && canSearch && <ReaderSearch query={sq} onQuery={setSq} hits={hits} state={sstate} progress={sprog} onGo={goToHit} onClear={clearSearch} />}
+      {searchOpen && canSearch && <ReaderSearch query={sq} onQuery={setSq} hits={hits} state={sstate} progress={sprog} note={snote} onGo={goToHit} onClear={clearSearch} />}
       {typeOpen && book && !pageZoom(book.format) && <TypePanel t={typo} onChange={updateTypo} theme={themePref} onTheme={pickTheme} />}
 
       <div className="reader__stage">
@@ -1227,6 +1233,11 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   pagedRef.current = paged;
   const pagedSync = useRef<(() => void) | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  // The search words painted on the pages (#70); repainted as pages are drawn.
+  const searchWordsRef = useRef<string[]>([]);
+  const paintRef = useRef(() => {});
+  paintRef.current = () => scrollRef.current && paintSearch(scrollRef.current, searchWordsRef.current);
+  useEffect(() => () => paintSearch(document.body, []), []);
   const dirRef = useRef<1 | -1>(1);
 
   useEffect(() => {
@@ -1380,6 +1391,19 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     if (!doc) return;
     searchRef.current = {
       async run(query, onHits, onProgress, cancelled) {
+        // The server has each page's text indexed: one small request instead of reading every page.
+        try {
+          const r = await api.bookSearch(book.id, query);
+          if (cancelled()) return;
+          if (r.state === "none") return { note: "This PDF has no searchable text." };
+          if (r.state === "ready") {
+            onHits([...r.hits].sort((a, b) => a.page - b.page).map((h) => ({ id: `p${h.page}`, label: `Page ${h.page}`, pre: h.pre, match: h.match, post: h.post, target: String(h.page) })));
+            onProgress(1);
+            return;
+          }
+        } catch {
+          /* offline, or a server without it: search here instead */
+        }
         const q = query.replace(/\s+/g, " ");
         let found = 0;
         for (let n = 1; n <= doc.numPages; n++) {
@@ -1398,7 +1422,14 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
         }
       },
       go: (hit) => goRef.current(hit.target),
-      clear: () => {},
+      clear: () => {
+        searchWordsRef.current = [];
+        paintRef.current();
+      },
+      mark: (q) => {
+        searchWordsRef.current = q ? searchWords(q) : [];
+        paintRef.current();
+      },
     };
     return () => {
       searchRef.current = null;
@@ -1484,6 +1515,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           drawPdfMarks(slot, marks.current.list, isDark());
           slot.append(div);
           slot.classList.remove("is-stale");
+          paintRef.current();
         })
         .catch(() => {})
         .finally(finish);

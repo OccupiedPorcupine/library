@@ -70,6 +70,17 @@ export interface Shelf {
   books: Book[];
 }
 
+/** A page of a PDF that contains the search words, with the text around the match (#70). */
+export interface PageTextHit {
+  page: number;
+  pre: string;
+  match: string;
+  post: string;
+}
+export interface TextHit extends PageTextHit {
+  book: Pick<Book, "id" | "title" | "author" | "coverUrl" | "spineColor">;
+}
+
 /** A highlight (with its note) and the book it belongs to. */
 export interface NoteHit {
   annotation: Annotation;
@@ -194,8 +205,11 @@ export const api = {
     const p = new URLSearchParams({ q });
     if (filters.format) p.set("format", filters.format);
     if (filters.status) p.set("status", filters.status);
-    return fetch(`/api/search?${p}`, { signal }).then((r) => json<{ books: Book[]; notes: NoteHit[] }>(r));
+    return fetch(`/api/search?${p}`, { signal }).then((r) => json<{ books: Book[]; notes: NoteHit[]; text?: TextHit[] }>(r));
   },
+  /** Search inside one PDF on the server (#70). `state` is "pending" before its text is extracted, "none" for a scan. */
+  bookSearch: (id: string, q: string, signal?: AbortSignal) =>
+    fetch(`/api/books/${id}/search?${new URLSearchParams({ q })}`, { signal }).then((r) => json<{ state: "ready" | "pending" | "none"; hits: PageTextHit[] }>(r)),
   /** Every highlight with its book, optionally filtered by text, colour or book. */
   notes: (opts: { q?: string; color?: string; book?: string } = {}, signal?: AbortSignal) => {
     const p = new URLSearchParams();

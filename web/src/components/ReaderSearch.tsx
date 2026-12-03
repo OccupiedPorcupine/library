@@ -8,6 +8,7 @@ export function ReaderSearch({
   hits,
   state,
   progress,
+  note,
   onGo,
   onClear,
 }: {
@@ -16,6 +17,8 @@ export function ReaderSearch({
   hits: SearchHit[];
   state: "idle" | "searching" | "done";
   progress: number;
+  /** Why there are no results, when the book can't be searched (a scanned PDF). */
+  note?: string | null;
   onGo: (h: SearchHit) => void;
   onClear: () => void;
 }) {
@@ -28,7 +31,7 @@ export function ReaderSearch({
       : state === "searching"
         ? `Searching… ${Math.round(progress * 100)}%${hits.length ? ` · ${hits.length} found` : ""}`
         : hits.length === 0
-          ? "No matches."
+          ? (note ?? "No matches.")
           : `${hits.length >= MAX_HITS ? `First ${MAX_HITS}` : hits.length} ${hits.length === 1 ? "match" : "matches"}`;
   let last = "";
   return (
