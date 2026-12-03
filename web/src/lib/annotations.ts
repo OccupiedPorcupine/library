@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { cacheAnnotation, cachedAnnotations, pullAnnotations, uncacheAnnotation } from "./annotationCache";
+import { queueOp, SYNCED_EVENT } from "./outbox";
 
 /**
  * Highlights, notes and bookmarks (#48): the API client, a hook that keeps a book's list in
@@ -74,20 +76,13 @@ async function json<T>(res: Response): Promise<T> {
 }
 const send = (method: string, body: unknown) => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-export const annotationsApi = {
-  list: (bookId: string) => fetch(`/api/books/${bookId}/annotations`).then((r) => json<Annotation[]>(r)),
-  create: (bookId: string, a: NewAnnotation) => fetch(`/api/books/${bookId}/annotations`, send("POST", a)).then((r) => json<Annotation>(r)),
-  update: (id: string, patch: Partial<Pick<Annotation, "note" | "color">>) =>
-    fetch(`/api/annotations/${id}`, send("PATCH", patch)).then((r) => json<Annotation>(r)),
-  remove: (id: string) =>
-    fetch(`/api/annotations/${id}`, { method: "DELETE" }).then((r) => {
-      if (!r.ok && r.status !== 404) throw new Error(`${r.status} ${r.statusText}`);
-    }),
-};
-
 const byPosition = (a: Annotation, b: Annotation) => a.fraction - b.fraction || a.createdAt.localeCompare(b.createdAt);
 
-/** A book's annotations, kept sorted by position. Changes show at once and roll back if the server says no. */
+/**
+ * A book's annotations, kept sorted by position. Changes show at once and are saved to this device, then
+ * sent to the server through the outbox (#13), so they work with no connection. Other devices' changes
+ * are pulled when the book opens and whenever the outbox has just sent something.
+ */
 export function useAnnotations(bookId: string) {
   const [list, setList] = useState<Annotation[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -95,56 +90,74 @@ export function useAnnotations(bookId: string) {
   useEffect(() => {
     let live = true;
     setList([]);
-    annotationsApi
-      .list(bookId)
-      .then((l) => live && setList(l))
-      .catch((e: Error) => live && setError(e.message));
+    const show = (l: Annotation[]) => live && setList([...l].sort(byPosition));
+    // What this device has first, then whatever the server has that is newer.
+    const refresh = () =>
+      pullAnnotations(bookId)
+        .then(show)
+        .catch((e: Error) => {
+          // Offline is fine: the stored copy stays on screen.
+          if (live && navigator.onLine) setError(e.message);
+        });
+    void cachedAnnotations(bookId)
+      .then(show)
+      .then(refresh);
+    addEventListener(SYNCED_EVENT, refresh);
+    addEventListener("online", refresh);
     return () => {
       live = false;
+      removeEventListener(SYNCED_EVENT, refresh);
+      removeEventListener("online", refresh);
     };
   }, [bookId]);
 
-  const fail = useCallback((e: Error) => setError(e.message), []);
-
   const create = useCallback(
     async (a: NewAnnotation) => {
-      try {
-        const made = await annotationsApi.create(bookId, a);
-        setList((l) => [...l, made].sort(byPosition));
-        return made;
-      } catch (e) {
-        fail(e as Error);
-        return null;
-      }
+      const at = new Date().toISOString();
+      const made: Annotation = {
+        id: crypto.randomUUID(),
+        bookId,
+        kind: a.kind,
+        locator: a.locator,
+        page: a.page ?? null,
+        rects: a.rects ?? [],
+        text: a.text ?? null,
+        note: a.note ?? null,
+        color: a.kind === "highlight" ? (a.color ?? "yellow") : null,
+        label: a.label ?? null,
+        fraction: Math.min(1, Math.max(0, a.fraction ?? 0)),
+        createdAt: at,
+        updatedAt: at,
+      };
+      setList((l) => [...l, made].sort(byPosition));
+      await cacheAnnotation(made);
+      await queueOp({ kind: "ann-create", bookId, id: made.id, body: a, at }).catch((e: Error) => setError(e.message));
+      return made;
     },
-    [bookId, fail],
+    [bookId],
   );
 
   const update = useCallback(
     (id: string, patch: Partial<Pick<Annotation, "note" | "color">>) => {
-      let before: Annotation | undefined;
-      setList((l) => l.map((x) => (x.id === id ? ((before = x), { ...x, ...patch }) : x)));
-      annotationsApi
-        .update(id, patch)
-        .then((saved) => setList((l) => l.map((x) => (x.id === id ? saved : x))))
-        .catch((e: Error) => {
-          if (before) setList((l) => l.map((x) => (x.id === id ? before! : x)));
-          fail(e);
-        });
+      const at = new Date().toISOString();
+      let next: Annotation | undefined;
+      setList((l) => l.map((x) => (x.id === id ? (next = { ...x, ...patch, updatedAt: at }) : x)));
+      void (async () => {
+        if (next) await cacheAnnotation(next);
+        await queueOp({ kind: "ann-update", bookId, id, patch, at });
+      })().catch((e: Error) => setError(e.message));
     },
-    [fail],
+    [bookId],
   );
 
   const remove = useCallback(
     (id: string) => {
-      let gone: Annotation | undefined;
-      setList((l) => l.filter((x) => (x.id === id ? ((gone = x), false) : true)));
-      annotationsApi.remove(id).catch((e: Error) => {
-        if (gone) setList((l) => [...l, gone!].sort(byPosition));
-        fail(e);
-      });
+      setList((l) => l.filter((x) => x.id !== id));
+      void uncacheAnnotation(id)
+        .then(() => queueOp({ kind: "ann-delete", bookId, id, at: new Date().toISOString() }))
+        .catch((e: Error) => setError(e.message));
     },
-    [fail],
+    [bookId],
   );
 
   return { list, error, clearError: () => setError(null), create, update, remove };
