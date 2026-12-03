@@ -328,7 +328,7 @@ export async function buildApp(
       setHeaders: (res, filePath) => {
         if (filePath.includes(`${"/"}assets${"/"}`)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         // The page, the service worker and the manifest must always be checked for updates.
-        else if (/(index\.html|sw\.js|manifest\.webmanifest)$/.test(filePath)) res.setHeader("Cache-Control", "no-cache");
+        else if (/(index\.html|sw\.js|manifest\.webmanifest|asset-manifest\.json)$/.test(filePath)) res.setHeader("Cache-Control", "no-cache");
         if (filePath.endsWith(".webmanifest")) res.setHeader("Content-Type", "application/manifest+json");
       },
     });

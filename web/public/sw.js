@@ -36,13 +36,34 @@ async function precachePage(cache) {
   }
 }
 
-/** Stores the page and the built files it names, if it is the real page (not a login redirect). */
+/**
+ * Stores the page and every built file of this version (the list comes from /asset-manifest.json, written by
+ * the build; the files the page names directly are the fallback), and drops built files of older versions.
+ * Only the real page is stored, never a login redirect.
+ */
 async function storePage(cache, res) {
   if (!res.ok || res.redirected || !(res.headers.get("content-type") || "").includes("text/html")) return;
   const html = await res.clone().text();
   await keep(cache, "/", res);
-  const files = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
+  let files = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
+  let complete = false;
+  try {
+    const list = await fetch("/asset-manifest.json", { cache: "no-cache" });
+    if (list.ok && (list.headers.get("content-type") || "").includes("json")) {
+      files = await list.json();
+      complete = true;
+    }
+  } catch {
+    // keep the fallback list
+  }
   await Promise.all(files.map((url) => cache.match(url).then((hit) => hit || fetch(url).then((r) => keep(cache, url, r))).catch(() => {})));
+  if (complete) {
+    const wanted = new Set(files);
+    for (const req of await cache.keys()) {
+      const path = new URL(req.url).pathname;
+      if (path.startsWith("/assets/") && !wanted.has(path)) await cache.delete(req);
+    }
+  }
 }
 
 self.addEventListener("activate", (event) => {
