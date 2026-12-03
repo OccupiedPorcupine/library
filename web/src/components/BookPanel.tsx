@@ -1,3 +1,4 @@
+import { PageNumbers } from "./PageNumbers";
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { api, type BookDetail, type FieldSource, type MetadataPatch, type TocEntry } from "../lib/api";
 import { isLight } from "../lib/color";
@@ -248,7 +249,10 @@ function View({
   const facts: [string, string][] = [];
   if (book.publisher) facts.push(["Publisher", book.publisher]);
   if (book.published) facts.push(["Published", published(book.published)]);
-  if (book.pageCount) facts.push(["Pages", book.sources.pageCount === "estimate" ? `About ${book.pageCount.toLocaleString()}` : book.pageCount.toLocaleString()]);
+  if (book.pageCount) {
+    const pages = book.sources.pageCount === "estimate" ? `About ${book.pageCount.toLocaleString()}` : book.pageCount.toLocaleString();
+    facts.push(["Pages", book.pageLabels?.numbered ? `${pages} · ${book.pageLabels.numbered.toLocaleString()} numbered` : pages]);
+  }
   if (book.language) facts.push(["Language", language(book.language)]);
   if (book.isbn13) facts.push(["ISBN", book.isbn13]);
   facts.push(["Format", `${book.format.toUpperCase()} · ${fileSize(book.size)}`]);
@@ -345,6 +349,8 @@ function View({
           ))}
         </dl>
       </section>
+
+      <PageNumbers book={book} />
 
       {shelves.length > 0 && (
         <section className="panel__section">

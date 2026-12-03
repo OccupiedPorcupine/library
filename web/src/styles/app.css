@@ -3434,3 +3434,32 @@ button.toc__row:focus-visible .toc__go {
 .reader__goto input[aria-invalid="true"] {
   border-color: #c0392b;
 }
+
+/* Page numbers in the book panel (#76). */
+.pagenums__source {
+  margin: 0 0 8px;
+  color: var(--ink-soft);
+  font-size: 0.9em;
+}
+.pagenums__form {
+  display: grid;
+  gap: 8px;
+}
+.pagenums__form input[type="number"] {
+  width: 6ch;
+  padding: 2px 6px;
+  font: inherit;
+  border-radius: 6px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  color: inherit;
+}
+.pagenums__roman {
+  font-size: 0.9em;
+  color: var(--ink-soft);
+}
+.pagenums__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
