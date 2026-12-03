@@ -141,6 +141,9 @@ export function App() {
   );
   useEffect(() => void load(), [load]);
 
+  // Changes made offline are sent now and whenever the connection returns (#13).
+  useEffect(() => void import("./lib/outbox").then((o) => o.startOutbox()), []);
+
   // Books kept on this device (#13): load what is there, and pick up downloads that were cut off.
   useEffect(() => {
     void import("./lib/deviceBooks").then((d) => {

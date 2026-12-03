@@ -42,7 +42,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     );
   }
   if (!status) return null;
-  if (status.authenticated) return <>{children}</>;
+  if (status.authenticated) return <>{children}<SendQueued /></>;
   return <LoginForm setup={status.setupRequired} onDone={() => void refresh()} />;
 }
 
@@ -124,4 +124,10 @@ function LoginForm({ setup, onDone }: { setup: boolean; onDone: () => void }) {
       </form>
     </main>
   );
+}
+
+/** Signed in: lets changes that were waiting for a sign-in go out (#13). */
+function SendQueued() {
+  useEffect(() => void import("../lib/outbox").then((o) => o.signedIn()), []);
+  return null;
 }

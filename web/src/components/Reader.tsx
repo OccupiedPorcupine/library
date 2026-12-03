@@ -9,6 +9,7 @@ import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { wheelSwipe } from "../lib/wheelSwipe";
 import { alignSnapshotText, snapshotComic, snapshotText } from "../lib/pageSnapshot";
 import { canvasBlob, type Capture, getSnapshot, putSnapshot, type Snapshot } from "../lib/snapshot";
+import { flush as flushOutbox, queueOp } from "../lib/outbox";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
@@ -509,9 +510,13 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
       if (!p || holdSave.current) return;
       pending.current = null;
       clearTimeout(saveTimer.current);
-      api
-        .setProgress(bookId, p.fraction, { locator: p.locator, device: deviceName(), at: p.at }, keepalive)
-        .then(() => !keepalive && onProgress())
+      const op = { kind: "progress" as const, bookId, progress: p.fraction, locator: p.locator, device: deviceName(), at: p.at };
+      // Written to this device first and sent through the outbox (#13), so a position saved offline isn't lost.
+      // A closing page also sends it directly: it may not live long enough to finish the local write.
+      if (keepalive) api.setProgress(bookId, p.fraction, { locator: p.locator, device: deviceName(), at: p.at }, true).catch(() => {});
+      queueOp(op)
+        .then(() => flushOutbox())
+        .then(() => !keepalive && navigator.onLine && onProgress())
         .catch(() => {
           // Keep it for the next try, unless something newer has come in.
           pending.current ??= p;

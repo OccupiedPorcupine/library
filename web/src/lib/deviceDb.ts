@@ -10,6 +10,13 @@ const UPGRADES: ((db: IDBDatabase) => void)[] = [
   (db) => {
     db.createObjectStore("books", { keyPath: "id" });
   },
+  // Offline changes (#13): the outbox (ordered by its auto-increment key), a copy of each book's
+  // annotations, and small per-book sync marks.
+  (db) => {
+    db.createObjectStore("outbox", { keyPath: "seq", autoIncrement: true });
+    db.createObjectStore("annotations", { keyPath: "id" }).createIndex("book", "bookId");
+    db.createObjectStore("sync", { keyPath: "key" });
+  },
 ];
 
 let opened: Promise<IDBDatabase> | null = null;
@@ -59,3 +66,24 @@ export async function dbDelete(store: string, key: IDBValidKey): Promise<void> {
   const db = await openDeviceDb();
   await wrap(db.transaction(store, "readwrite").objectStore(store).delete(key));
 }
+
+/** Every value in an index with this key (e.g. a book's annotations). */
+export async function dbByIndex<T>(store: string, index: string, key: IDBValidKey): Promise<T[]> {
+  const db = await openDeviceDb();
+  return wrap<T[]>(db.transaction(store).objectStore(store).index(index).getAll(key));
+}
+
+/** Runs `fn` in one read-write transaction over the given stores, so a read-modify-write can't interleave with another. */
+export async function dbTransaction<T>(stores: string[], fn: (tx: IDBTransaction) => Promise<T>): Promise<T> {
+  const db = await openDeviceDb();
+  const tx = db.transaction(stores, "readwrite");
+  const done = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(tx.error ?? new Error("Transaction failed"));
+  });
+  const result = await fn(tx);
+  await done;
+  return result;
+}
+
+export const req = wrap;
