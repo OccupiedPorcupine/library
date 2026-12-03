@@ -9,6 +9,7 @@
  */
 import { api } from "./api";
 import { BLOCK, openBook, peek, removeBook } from "./chunkStore";
+import { fetchPart, StaleFileError } from "./fileFetch";
 
 /** pdf.js range size: one store block. */
 export const RANGE_CHUNK = BLOCK;
@@ -16,16 +17,6 @@ export const RANGE_CHUNK = BLOCK;
 /** Plain options (no transport): used when the server can't do ranges or the store fails. */
 function plainSource(bookId: string) {
   return { url: api.fileUrl(bookId), disableStream: true, disableAutoFetch: true, rangeChunkSize: RANGE_CHUNK };
-}
-
-class StaleFileError extends Error {}
-
-/** One range request; returns the bytes and the file's ETag and total size from the response headers. */
-async function fetchPart(url: string, start: number, endExclusive: number) {
-  const res = await fetch(url, { headers: { Range: `bytes=${start}-${endExclusive - 1}` } });
-  if (res.status !== 206) throw new Error(res.status === 200 ? "The server does not support range requests" : `Could not load the file (${res.status})`);
-  const total = Number(/\/(\d+)$/.exec(res.headers.get("content-range") ?? "")?.[1]);
-  return { data: new Uint8Array(await res.arrayBuffer()), etag: res.headers.get("etag") ?? "", total };
 }
 
 /**
