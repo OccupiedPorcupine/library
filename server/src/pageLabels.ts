@@ -93,14 +93,13 @@ export function detectLabels(texts: string[]): (string | null)[] | null {
     for (const num of c.roman) if (page - num >= 0) romanVotes.set(page - num, [...(romanVotes.get(page - num) ?? []), page]);
   });
   if (!withArabic) return null;
-  const best = [...arabicVotes.entries()].sort((a, b) => b[1].length - a[1].length)[0];
-  if (!best || best[1].length < 3 || best[1].length < withArabic * 0.5) return null;
-
   // Runs of agreement, in page order; where two overlap the better supported one wins.
   let found = runs(arabicVotes, 3);
   const kept: Run[] = [];
   for (const r of found.sort((a, b) => b.votes - a.votes)) if (!kept.some((k) => r.first <= k.last && k.first <= r.last)) kept.push(r);
   found = kept.sort((a, b) => a.first - b.first);
+  // The runs together must explain a clear majority of the pages that have a candidate number.
+  if (!found.length || found.reduce((n, r) => n + r.votes, 0) < withArabic * 0.5) return null;
 
   const labels: (string | null)[] = Array(n).fill(null);
   found.forEach((r, k) => {
