@@ -1470,7 +1470,21 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     // size as the slot, and replaced by the canvas in the same step, so nothing moves.
     const showPreview = (slot: HTMLElement) => {
       if (slot.firstChild || previewsOff()) return;
+      // Pages on screen get theirs at once. The ones just outside wait a moment and ask at low priority,
+      // so they don't share the connection with the page being read.
+      const r = slot.getBoundingClientRect();
+      const box = root.getBoundingClientRect();
+      const onScreen = r.bottom > box.top && r.top < box.bottom && r.right > box.left && r.left < box.right;
+      if (!onScreen) {
+        setTimeout(() => !dead && (want.has(slot) || map.has(Number(slot.dataset.page))) && addPreview(slot, false), 400);
+        return;
+      }
+      addPreview(slot, true);
+    };
+    const addPreview = (slot: HTMLElement, high: boolean) => {
+      if (slot.firstChild || previewsOff()) return;
       const img = new Image();
+      img.fetchPriority = high ? "high" : "low";
       img.className = "pdf-page__preview";
       img.alt = "";
       img.draggable = false;
