@@ -52,7 +52,7 @@ export function searchBooks(db: Db, opts: { q?: string; format?: string; status?
 
 /** Highlights with their book, optionally narrowed by a text search, a colour or one book. */
 export function searchNotes(db: Db, opts: { q?: string; color?: string; bookId?: string; limit?: number }): NoteHit[] {
-  const where = ["a.kind = 'highlight'"];
+  const where = ["a.kind = 'highlight'", "a.deleted_at IS NULL"];
   const params: unknown[] = [];
   if (opts.color && (COLORS as readonly string[]).includes(opts.color)) (where.push("a.color = ?"), params.push(opts.color));
   if (opts.bookId) (where.push("a.book_id = ?"), params.push(opts.bookId));
