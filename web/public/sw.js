@@ -30,15 +30,19 @@ self.addEventListener("install", (event) => {
  */
 async function precachePage(cache) {
   try {
-    const res = await fetch("/", { credentials: "include" });
-    if (!res.ok || res.redirected || !(res.headers.get("content-type") || "").includes("text/html")) return;
-    const html = await res.clone().text();
-    await keep(cache, "/", res);
-    const files = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
-    await Promise.all(files.map((url) => fetch(url).then((r) => keep(cache, url, r)).catch(() => {})));
+    await storePage(cache, await fetch("/", { credentials: "include" }));
   } catch {
     // offline now: the next visit stores it
   }
+}
+
+/** Stores the page and the built files it names, if it is the real page (not a login redirect). */
+async function storePage(cache, res) {
+  if (!res.ok || res.redirected || !(res.headers.get("content-type") || "").includes("text/html")) return;
+  const html = await res.clone().text();
+  await keep(cache, "/", res);
+  const files = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
+  await Promise.all(files.map((url) => cache.match(url).then((hit) => hit || fetch(url).then((r) => keep(cache, url, r))).catch(() => {})));
 }
 
 self.addEventListener("activate", (event) => {
@@ -69,10 +73,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok && !res.redirected && (res.headers.get("content-type") || "").includes("text/html")) {
-            const copy = res.clone();
-            void caches.open(SHELL).then((cache) => keep(cache, "/", copy));
-          }
+          // Each online visit refreshes the stored page and any new built files it names.
+          event.waitUntil(caches.open(SHELL).then((cache) => storePage(cache, res.clone())).catch(() => {}));
           return res;
         })
         .catch(() => caches.match("/").then((hit) => hit || Response.error())),
