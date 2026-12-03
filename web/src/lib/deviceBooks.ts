@@ -9,8 +9,9 @@
  *
  * Blocks already read online (the chunk store) are reused, not fetched again.
  */
-import { api, type BookDetail, type LibraryOverview } from "./api";
+import { api, type Book, type BookDetail, type LibraryOverview, type Shelf } from "./api";
 import { BLOCK, openBook, removeBook as dropRangeCache } from "./chunkStore";
+import { dbGet, dbPut } from "./deviceDb";
 import { deleteKept, getKept, listKept, putKept, type DeviceCopy, type KeptBook } from "./deviceRecords";
 import { DeviceWriter, deviceFileName, deviceSupported, listDeviceFiles, readDeviceFile, removeDeviceFile } from "./deviceFiles";
 import { fetchPart, StaleFileError } from "./fileFetch";
@@ -358,15 +359,36 @@ export async function noteDetail(detail: BookDetail): Promise<void> {
   void refreshIfStale(detail);
 }
 
+/** The last library the server sent, kept so the shelves can be shown offline. */
+export function saveLibrary(overview: LibraryOverview): void {
+  void dbPut("sync", { key: "library", data: overview }).catch(() => {});
+}
+
+let coverUrls: string[] = [];
+
 /**
- * The library as it can be shown with no connection: the kept books on one shelf-less list (covers
- * come from the copies stored with them). Null when nothing is kept.
+ * The library as it can be shown with no connection: the last overview the server sent, with covers only
+ * for books kept on this device (the others have no way to load one). Without a saved overview, just the
+ * kept books on one shelf-less list. Null when there is nothing to show.
  */
 export async function offlineLibrary(): Promise<LibraryOverview | null> {
-  const kept = await keptBooks();
-  if (!kept.length) return null;
-  const books = kept.map(({ detail, cover }) => ({ ...detail, coverUrl: cover ? URL.createObjectURL(cover) : null }));
-  return { shelves: [], virtualShelves: [], unshelved: books, suggestions: [], ai: false };
+  const kept = new Map((await keptBooks()).map((k) => [k.detail.id, k]));
+  coverUrls.forEach((u) => URL.revokeObjectURL(u));
+  coverUrls = [];
+  const withCover = <T extends Book>(b: T): T => {
+    const k = kept.get(b.id);
+    if (!k?.cover) return { ...b, coverUrl: null };
+    const url = URL.createObjectURL(k.cover);
+    coverUrls.push(url);
+    return { ...b, coverUrl: url };
+  };
+  const saved = (await dbGet<{ key: string; data: LibraryOverview }>("sync", "library").catch(() => undefined))?.data;
+  if (saved) {
+    const shelf = (s: Shelf): Shelf => ({ ...s, books: s.books.map(withCover) });
+    return { ...saved, shelves: saved.shelves.map(shelf), virtualShelves: saved.virtualShelves.map(shelf), unshelved: saved.unshelved.map(withCover), suggestions: [], ai: false };
+  }
+  if (!kept.size) return null;
+  return { shelves: [], virtualShelves: [], unshelved: [...kept.values()].map((k) => withCover(k.detail)), suggestions: [], ai: false };
 }
 
 /** The books on this device and how each got there (for the automatic rules). */
