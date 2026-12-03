@@ -206,6 +206,27 @@ const MIGRATIONS: string[] = [
   );
   CREATE TRIGGER page_text_del AFTER DELETE ON books BEGIN DELETE FROM page_text WHERE book_id = OLD.id; END;
   `,
+  // Printed page numbers (#76): the label of each PDF page (from the PDF's /PageLabels or detected from
+  // its text), where they came from, and the owner's own correction, which processing never touches.
+  `
+  CREATE TABLE page_labels (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page    INTEGER NOT NULL,
+    label   TEXT NOT NULL,
+    PRIMARY KEY (book_id, page)
+  ) WITHOUT ROWID;
+  CREATE TABLE page_label_status (
+    book_id  TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    source   TEXT NOT NULL,
+    pages    INTEGER NOT NULL,
+    numbered INTEGER NOT NULL
+  );
+  CREATE TABLE page_label_override (
+    book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    first   INTEGER NOT NULL,
+    roman   INTEGER NOT NULL DEFAULT 0
+  );
+  `,
 ];
 
 /**

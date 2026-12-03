@@ -1,3 +1,4 @@
+import { effectiveLabels, type LabelSummary } from "./pageLabels.js";
 import crypto from "node:crypto";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -67,6 +68,8 @@ export interface BookDetailDto extends BookDto {
   /** Exact position to resume at (CFI, or "page:N" for PDFs), and which device saved it. */
   locator: string | null;
   progressDevice: string | null;
+  /** Printed page numbers (PDFs, #76): where they come from and how many pages have one. */
+  pageLabels: LabelSummary | null;
 }
 
 export type MetadataPatch = Partial<Omit<BookMeta, "isbn10">>;
@@ -135,6 +138,7 @@ export function toDetailDto(b: BookRow, shelfIds: string[]): BookDetailDto {
     shelfIds,
     locator: b.locator,
     progressDevice: b.progress_device,
+    pageLabels: null,
   };
 }
 
@@ -189,7 +193,7 @@ export class Library {
     );
     const b = this.getBook(id);
     const pending = (!!this.opts.online && !b.meta_checked_at) || (aiEnabled(this.opts.ai) && !b.ai_checked_at);
-    return { ...toDetailDto(b, shelfIds), tags: tagsOfBook(this.db, id), lookupPending: pending };
+    return { ...toDetailDto(b, shelfIds), tags: tagsOfBook(this.db, id), lookupPending: pending, pageLabels: effectiveLabels(this.db, id)?.summary ?? null };
   }
 
   getBook(id: string): BookRow {

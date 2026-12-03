@@ -18,6 +18,7 @@ import { BookJobs } from "./jobs.js";
 import { BOOK_STEPS } from "./jobSteps.js";
 import { registerPreviewRoutes } from "./previewRoutes.js";
 import { PreviewService, registerPreviewService } from "./previews.js";
+import { registerLabelRoutes } from "./pageLabels.js";
 
 export async function buildApp(
   config: Config,
@@ -82,6 +83,7 @@ export async function buildApp(
   registerSearchRoutes(app, db);
   registerEntryRoutes(app, library, storage);
   registerPreviewRoutes(app, library, previews);
+  registerLabelRoutes(app, db);
 
   app.post("/api/library/scan", async () => library.scan());
 
