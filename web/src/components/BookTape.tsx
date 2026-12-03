@@ -19,6 +19,8 @@ interface Props {
   geo: TapeGeometry;
   /** Picked in selection mode. */
   selected?: boolean;
+  /** A complete copy is kept on this device (#13). */
+  kept?: boolean;
 }
 
 /**
@@ -27,7 +29,7 @@ interface Props {
  * so turning a book to face you is one composited transform, never a re-render.
  * While its file is still uploading (or downloading), the book builds up from the bottom.
  */
-export const BookTape = memo(function BookTape({ book, index, geo, selected }: Props) {
+export const BookTape = memo(function BookTape({ book, index, geo, selected, kept }: Props) {
   const light = isLight(book.spineColor);
   const style = {
     "--bg": book.spineColor,
@@ -42,7 +44,7 @@ export const BookTape = memo(function BookTape({ book, index, geo, selected }: P
   const moving = book.transfer !== undefined;
 
   return (
-    <div className={`tape${book.finishedAt ? " is-finished" : ""}${moving ? " is-moving" : ""}${selected ? " is-selected" : ""}`} style={style} data-i={index} aria-hidden>
+    <div className={`tape${book.finishedAt ? " is-finished" : ""}${moving ? " is-moving" : ""}${selected ? " is-selected" : ""}${kept ? " is-kept" : ""}`} style={style} data-i={index} aria-hidden>
       <div className="tape__face tape__spine">
         <i className="tape__band">{book.format.toUpperCase()}</i>
         <span className="tape__title">{book.title}</span>
@@ -65,6 +67,7 @@ export const BookTape = memo(function BookTape({ book, index, geo, selected }: P
         <span className="tape__shade" />
         <span className="tape__light" />
         {moving && <span className="tape__front" />}
+        {kept && <span className="tape__kept" title="On this device" />}
       </div>
     </div>
   );
