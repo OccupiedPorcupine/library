@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { api, type Book } from "../lib/api";
 import { type BookDrop, startBookDrag } from "../lib/bookDrag";
 import { hash } from "../lib/color";
+import { useOnline } from "../lib/online";
 import { useKept } from "../lib/useDevice";
 import { pagesOf, spineWidth, fitSpine, shortAuthor } from "../lib/spine";
 import { BookTape, type TapeGeometry } from "./BookTape";
@@ -48,6 +49,7 @@ const mod = (a: number, m: number) => ((a % m) + m) % m;
  */
 export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, selecting, selected, onToggle }: Props) {
   const kept = useKept();
+  const online = useOnline();
   const stageRef = useRef<HTMLDivElement>(null);
   const booksRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1000, h: 300 });
@@ -420,7 +422,7 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, sel
             Array.from({ length: to - from + 1 }, (_, k) => {
               const i = from + k;
               const b = books[mod(i, n)]!;
-              return <BookTape key={i} book={b} index={i} geo={geo[mod(i, n)]!} selected={!!selected?.has(b.id)} kept={kept.has(b.id)} />;
+              return <BookTape key={i} book={b} index={i} geo={geo[mod(i, n)]!} selected={!!selected?.has(b.id)} kept={kept.has(b.id)} unavailable={!online && !kept.has(b.id)} />;
             })}
         </div>
       </div>

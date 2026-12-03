@@ -903,6 +903,8 @@ input {
   top: calc(100% + 10px);
   z-index: 30;
   width: min(300px, calc(100vw - 32px));
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
   padding: 14px;
   border-radius: var(--radius-l);
   border: 1px solid var(--hairline);
@@ -3593,4 +3595,71 @@ button.toc__row:focus-visible .toc__go {
   border-radius: 50%;
   background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.5l2.7 2.7L13 6.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Offline (#13) */
+.offline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.offline-badge__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c98a1b;
+}
+.offline-badge.is-sending .offline-badge__dot {
+  background: var(--accent);
+}
+/* On the faces, not the box: a filter on the box would flatten its 3D. */
+.tape.is-unavailable .tape__face {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+.continue__card.is-unavailable {
+  filter: grayscale(1);
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.settings__device {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.settings__device .btn {
+  justify-self: start;
+}
+.settings__warn {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.editor__keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.settings__warn .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

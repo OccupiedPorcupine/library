@@ -135,6 +135,8 @@ export const api = {
   library: () =>
     fetch("/api/library")
       .then((r) => json<LibraryOverview>(r))
+      // Saved so the shelves can be shown offline (#13).
+      .then((d) => (void import("./deviceBooks").then((m) => m.saveLibrary(d)), d))
       // No connection: show what is kept on this device (#13).
       .catch(async (e) => {
         if (!(e instanceof TypeError)) throw e;

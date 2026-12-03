@@ -1,4 +1,7 @@
 import { ContinueReading } from "./components/ContinueReading";
+import { OfflineBadge } from "./components/OfflineBadge";
+import { useOnline } from "./lib/online";
+import { useKept } from "./lib/useDevice";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { uploads } from "./lib/uploads";
 import { NoteList, noteTarget } from "./components/NoteList";
@@ -81,6 +84,11 @@ export function App() {
     addEventListener("hashchange", sync);
     return () => (removeEventListener("popstate", sync), removeEventListener("hashchange", sync));
   }, []);
+  // Offline, only books kept on this device can be opened (#13); the others are greyed out.
+  const online = useOnline();
+  const keptIds = useKept();
+  const available = useCallback((b: Book) => online || keptIds.has(b.id), [online, keptIds]);
+  const needsConnection = useCallback(() => setToast("That book isn’t on this device. Turn on Keep downloaded for it while you’re online."), []);
   const openDetails = useCallback((b: Book) => {
     if (bookFromHash() === b.id) return;
     history.pushState({ panel: true }, "", `#book=${encodeURIComponent(b.id)}`);
@@ -135,7 +143,7 @@ export function App() {
     () =>
       api
         .library()
-        .then((d) => (setData(d), setError(null)))
+        .then((d) => (setData(d), setError(null), void import("./lib/autoKeep").then((a) => a.applyAutoKeep(d))))
         .catch((e: Error) => setError(e.message)),
     [],
   );
@@ -149,7 +157,7 @@ export function App() {
     void import("./lib/deviceBooks").then((d) => {
       void d.loadDevice().then(d.resumeDownloads);
     });
-    const back = () => void import("./lib/deviceBooks").then((d) => d.resumeDownloads());
+    const back = () => void import("./lib/deviceBooks").then((d) => d.resumeDownloads().then(() => import("./lib/autoKeep").then((a) => a.applyAutoKeep())));
     addEventListener("online", back);
     return () => removeEventListener("online", back);
   }, []);
@@ -404,7 +412,7 @@ export function App() {
         {data && (total > 0 || pending.length > 0) && (
           <>
             <ShelfSuggestions suggestions={data.suggestions ?? []} books={booksById} onChanged={load} onToast={setToast} />
-            {!query.trim() && <ContinueReading books={[...data.shelves.flatMap((s) => s.books), ...data.unshelved]} onRead={(b) => openReader(b.id)} />}
+            {!query.trim() && <ContinueReading books={[...data.shelves.flatMap((s) => s.books), ...data.unshelved]} onRead={(b) => (available(b) ? openReader(b.id) : needsConnection())} />}
             <div className="filters" role="group" aria-label="Filter books">
               <div className="pills" role="group" aria-label="Format">
                 {formats.map((f) => (
@@ -439,12 +447,12 @@ export function App() {
                   id={s.id}
                   name={s.name}
                   books={s.books}
-                  onDetails={openDetails}
+                  onDetails={(b) => (available(b) ? openDetails(b) : needsConnection())}
                   onMove={moveBook}
                   selecting={selecting}
                   selected={selected}
                   onToggle={toggleSelected}
-                  onRead={(b) => (READABLE.has(b.format) ? openReader(b.id) : window.open(api.fileUrl(b.id), "_blank", "noopener"))}
+                  onRead={(b) => (!available(b) ? needsConnection() : READABLE.has(b.format) ? openReader(b.id) : window.open(api.fileUrl(b.id), "_blank", "noopener"))}
                 />
               ))}
               {shelves.length === 0 && <p className="notice">No books match{q ? ` “${q}”` : " these filters"}.</p>}
@@ -566,6 +574,7 @@ function TopBar({ query, onQuery, onUpload, onNotes }: { query: string; onQuery:
             <path d="M3.5 2.5h9v11l-4.5-2.5-4.5 2.5z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
           </svg>
         </button>
+        <OfflineBadge />
         <SettingsMenu />
         <button type="button" className="btn btn--primary btn--add" onClick={() => fileRef.current?.click()} aria-label="Add books">
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
