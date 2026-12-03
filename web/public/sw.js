@@ -95,7 +95,9 @@ self.addEventListener("fetch", (event) => {
       fetch(req)
         .then((res) => {
           // Each online visit refreshes the stored page and any new built files it names.
-          event.waitUntil(caches.open(SHELL).then((cache) => storePage(cache, res.clone())).catch(() => {}));
+          // (The copy is taken now: once the page starts reading `res`, it can no longer be cloned.)
+          const copy = res.clone();
+          event.waitUntil(caches.open(SHELL).then((cache) => storePage(cache, copy)).catch(() => {}));
           return res;
         })
         .catch(() => caches.match("/").then((hit) => hit || Response.error())),
