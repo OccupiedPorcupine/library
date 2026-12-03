@@ -834,7 +834,7 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
         />
       )}
       {book && marksOpen && (
-        <MarksPanel list={marks.list} onGo={goToMark} onEdit={(a) => (setNoteFor({ sel: null, current: a }), setMarksOpen(false))} onDelete={(a) => marks.remove(a.id)} />
+        <MarksPanel pageLabel={labels?.active ? (p) => labels.short(p) : undefined} list={marks.list} onGo={goToMark} onEdit={(a) => (setNoteFor({ sel: null, current: a }), setMarksOpen(false))} onDelete={(a) => marks.remove(a.id)} />
       )}
 
       {book && tocOpen && (
