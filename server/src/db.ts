@@ -15,6 +15,8 @@ export interface BookRow {
   file_name: string;
   file_size: number;
   file_hash: string;
+  /** Starts at 1; bumped when the stored file is rewritten (e.g. linearized), so its ETag changes. */
+  file_version: number;
   cover_key: string | null;
   spine_color: string;
   progress: number;
@@ -176,6 +178,19 @@ const MIGRATIONS: string[] = [
   `,
   // Library search (#12): an FTS5 index kept in step by triggers.
   searchIndexSql(),
+  // Per-book background job (#69): which step has run for which book, at which step version, and
+  // the version of the stored file (part of its ETag; bumped when the file is rewritten).
+  `
+  ALTER TABLE books ADD COLUMN file_version INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE book_jobs (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    step    TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    result  TEXT NOT NULL,
+    at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    PRIMARY KEY (book_id, step)
+  );
+  `,
 ];
 
 /**

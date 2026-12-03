@@ -1237,7 +1237,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
       // Range requests: big PDFs show their first pages before the whole file arrives.
-      loaded = await pdfjs.getDocument({ url: api.fileUrl(book.id), disableAutoFetch: true, rangeChunkSize: 512 * 1024 }).promise;
+      loaded = await pdfjs.getDocument(await (await import("../lib/pdfLoad")).pdfSource(book.id, book.fileEtag)).promise;
       if (cancelled) return void loaded.destroy();
       const first = await loaded.getPage(1);
       const vp = first.getViewport({ scale: 1 });

@@ -22,6 +22,8 @@ export interface Storage {
   /** Throws if storage is not reachable or writable. */
   check(): Promise<void>;
   put(key: string, body: Buffer, contentType?: string): Promise<void>;
+  /** Optional: stores a local file without loading it into memory (replacing any existing object). */
+  putFile?(key: string, filePath: string, contentType?: string): Promise<void>;
   get(key: string, range?: ByteRange): Promise<StoredObject>;
   head(key: string): Promise<{ size: number } | null>;
   delete(key: string): Promise<void>;

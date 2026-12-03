@@ -57,6 +57,8 @@ export interface BookDetailDto extends BookDto {
   subjects: string[];
   toc: TocEntry[];
   fileName: string;
+  /** ETag of the stored file (content hash + version); the reader keys its cached chunks with it (#69). */
+  fileEtag: string;
   sources: Sources;
   metaCheckedAt: string | null;
   /** True while a background online lookup is still due. */
@@ -118,11 +120,15 @@ function rowMeta(b: BookRow): BookMeta {
   };
 }
 
+/** The file route's ETag: the hash of the original upload plus the file version. */
+export const fileEtag = (b: Pick<BookRow, "file_hash" | "file_version">) => `"${b.file_hash}-${b.file_version}"`;
+
 export function toDetailDto(b: BookRow, shelfIds: string[]): BookDetailDto {
   return {
     ...toDto(b),
     ...rowMeta(b),
     fileName: b.file_name,
+    fileEtag: fileEtag(b),
     sources: JSON.parse(b.meta_sources || "{}") as Sources,
     metaCheckedAt: b.meta_checked_at,
     lookupPending: false,
@@ -153,6 +159,8 @@ export interface LibraryOptions {
   background?: boolean;
   /** First wait before retrying Google Books lookups that were rate limited; doubles up to an hour. Default 1 minute. */
   googleRetryMs?: number;
+  /** Called for every newly indexed book (the per-book background job picks it up, #69). */
+  onBookAdded?: (id: string) => void;
 }
 
 /** "Recently added" covers this many days. */
@@ -267,6 +275,7 @@ export class Library {
     this.db.prepare("UPDATE books SET text_sample = ? WHERE id = ?").run(meta.sampleText ?? null, id);
     if (shelfId) this.addToShelf(shelfId, id);
     this.enqueue(id);
+    this.opts.onBookAdded?.(id);
     return toDto(this.getBook(id));
   }
 
