@@ -46,6 +46,23 @@ function suite(name: string, make: () => Promise<Storage>, skip?: string) {
     await s.delete(key("books/a/file.bin"));
   });
 
+  test(`${name}: putFile stores a local file, replaces atomically and leaves no temp file`, opts, async () => {
+    const s = await make();
+    if (!s.putFile) return;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "putfile-"));
+    const src = path.join(dir, "src.bin");
+    fs.writeFileSync(src, data);
+    await s.put(key("pf.bin"), Buffer.from("old"));
+    await s.putFile(key("pf.bin"), src, "application/octet-stream");
+    assert.deepEqual(await read((await s.get(key("pf.bin"))).stream), data);
+    assert.equal((await s.head(key("pf.bin")))?.size, data.length);
+    const keys: string[] = [];
+    for await (const o of s.list(run)) keys.push(o.key);
+    assert.ok(!keys.some((k) => k.endsWith(".part")), "no .part file left behind");
+    assert.ok(fs.existsSync(src), "the source file is left for the caller to remove");
+    await s.delete(key("pf.bin"));
+  });
+
   test(`${name}: get with byte ranges`, opts, async () => {
     const s = await make();
     await s.put(key("range.bin"), data);

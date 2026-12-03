@@ -3367,6 +3367,50 @@ button.toc__row:focus-visible .toc__go {
   }
 }
 
+/* The search words on a PDF page (#70), painted over the page's text layer. */
+::highlight(pdf-search) {
+  background-color: rgba(255, 196, 0, 0.55);
+  color: transparent;
+}
+
+/* "In the text" results in library search (#70). */
+.texthits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.texthit {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 8px);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+.texthit:hover {
+  background: var(--surface-raised);
+}
+.texthit__where {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85em;
+  color: var(--ink-soft);
+}
+.texthit__text {
+  font-size: 0.95em;
+}
+.texthit mark {
+  background: rgba(255, 196, 0, 0.4);
+  color: inherit;
+}
+
 /* Instant reopen (#73): the last page, until the live one is drawn. It sits over the stage, under the bar. */
 .snap {
   position: absolute;
