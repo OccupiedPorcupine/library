@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { authApi, UNAUTHORIZED_EVENT, type AuthStatus } from "../lib/auth";
+import { authApi, lastSession, UNAUTHORIZED_EVENT, type AuthStatus } from "../lib/auth";
 
 /** Shows the app once signed in; otherwise the setup screen (first run) or the login page. */
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -10,14 +10,22 @@ export function AuthGate({ children }: { children: ReactNode }) {
     authApi
       .status()
       .then((s) => (setStatus(s), setFailed(false)))
-      .catch(() => setFailed(true));
+      .catch(() => {
+        // Can't reach the server: trust the last signed-in session so kept books open offline (#13).
+        const user = lastSession();
+        if (user) setStatus((s) => s ?? { setupRequired: false, authenticated: true, username: user });
+        else setFailed(true);
+      });
 
   useEffect(() => {
     void refresh();
     // Any API call that gets a 401 sends us back to the login page.
     const lost = () => setStatus((s) => (s ? { ...s, authenticated: false } : s));
     addEventListener(UNAUTHORIZED_EVENT, lost);
-    return () => removeEventListener(UNAUTHORIZED_EVENT, lost);
+    // Back online: ask the server whether the remembered session is still good.
+    const again = () => void refresh();
+    addEventListener("online", again);
+    return () => (removeEventListener(UNAUTHORIZED_EVENT, lost), removeEventListener("online", again));
   }, []);
 
   if (failed && !status) {

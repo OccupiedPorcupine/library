@@ -41,14 +41,41 @@ async function post(url: string, body?: unknown) {
   return data;
 }
 
+/**
+ * The last signed-in session this device saw (#13). With no connection the app can't ask the server who is
+ * signed in, so it trusts this and opens the kept books; the first request that gets through again
+ * says whether the session is still good (a 401 goes back to the login page).
+ */
+const SESSION_KEY = "library:last-session";
+
+export function lastSession(): string | null {
+  try {
+    return (JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as { username: string } | null)?.username ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberSession(username: string | null) {
+  try {
+    if (username) localStorage.setItem(SESSION_KEY, JSON.stringify({ username }));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // private mode: nothing to remember
+  }
+}
+
 export const authApi = {
   status: async (): Promise<AuthStatus> => {
     const res = await fetch("/api/auth/status");
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-    return res.json();
+    const s = (await res.json()) as AuthStatus;
+    // Only an answer from the server changes what is remembered.
+    rememberSession(s.authenticated ? s.username : null);
+    return s;
   },
   setup: (username: string, password: string) => post("/api/auth/setup", { username, password }),
   login: (username: string, password: string) => post("/api/auth/login", { username, password }),
-  logout: () => post("/api/auth/logout"),
-  logoutAll: () => post("/api/auth/logout-all"),
+  logout: () => post("/api/auth/logout").finally(() => rememberSession(null)),
+  logoutAll: () => post("/api/auth/logout-all").finally(() => rememberSession(null)),
 };

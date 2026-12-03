@@ -141,6 +141,16 @@ export function App() {
   );
   useEffect(() => void load(), [load]);
 
+  // Books kept on this device (#13): load what is there, and pick up downloads that were cut off.
+  useEffect(() => {
+    void import("./lib/deviceBooks").then((d) => {
+      void d.loadDevice().then(d.resumeDownloads);
+    });
+    const back = () => void import("./lib/deviceBooks").then((d) => d.resumeDownloads());
+    addEventListener("online", back);
+    return () => removeEventListener("online", back);
+  }, []);
+
   // The AI shelves new books in the background a little after upload: refresh to show where they went.
   const later = useRef<number[]>([]);
   const refreshSoon = useCallback(() => {

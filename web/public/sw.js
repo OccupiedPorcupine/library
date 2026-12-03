@@ -7,7 +7,7 @@
  * a redirect to the login page, or the login page itself, never ends up in the cache. API
  * calls and book files always go to the network.
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `library-shell-${VERSION}`;
 const PRECACHE = ["/manifest.webmanifest", "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
@@ -15,10 +15,56 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((cache) => Promise.all(PRECACHE.map((url) => fetch(url, { credentials: "include" }).then((res) => keep(cache, url, res)).catch(() => {}))))
+      .then(async (cache) => {
+        await Promise.all(PRECACHE.map((url) => fetch(url, { credentials: "include" }).then((res) => keep(cache, url, res)).catch(() => {})));
+        await precachePage(cache);
+      })
       .then(() => self.skipWaiting()),
   );
 });
+
+/**
+ * The page and the scripts and styles it names, stored right at install. Without this the app only opens
+ * offline after a second visit: the first page load happens before the worker controls it, so none of its
+ * files would pass through the fetch handler below. A login redirect is never stored (see keep()).
+ */
+async function precachePage(cache) {
+  try {
+    await storePage(cache, await fetch("/", { credentials: "include" }));
+  } catch {
+    // offline now: the next visit stores it
+  }
+}
+
+/**
+ * Stores the page and every built file of this version (the list comes from /asset-manifest.json, written by
+ * the build; the files the page names directly are the fallback), and drops built files of older versions.
+ * Only the real page is stored, never a login redirect.
+ */
+async function storePage(cache, res) {
+  if (!res.ok || res.redirected || !(res.headers.get("content-type") || "").includes("text/html")) return;
+  const html = await res.clone().text();
+  await keep(cache, "/", res);
+  let files = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
+  let complete = false;
+  try {
+    const list = await fetch("/asset-manifest.json", { cache: "no-cache" });
+    if (list.ok && (list.headers.get("content-type") || "").includes("json")) {
+      files = await list.json();
+      complete = true;
+    }
+  } catch {
+    // keep the fallback list
+  }
+  await Promise.all(files.map((url) => cache.match(url).then((hit) => hit || fetch(url).then((r) => keep(cache, url, r))).catch(() => {})));
+  if (complete) {
+    const wanted = new Set(files);
+    for (const req of await cache.keys()) {
+      const path = new URL(req.url).pathname;
+      if (path.startsWith("/assets/") && !wanted.has(path)) await cache.delete(req);
+    }
+  }
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -48,10 +94,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok && !res.redirected && (res.headers.get("content-type") || "").includes("text/html")) {
-            const copy = res.clone();
-            void caches.open(SHELL).then((cache) => keep(cache, "/", copy));
-          }
+          // Each online visit refreshes the stored page and any new built files it names.
+          // (The copy is taken now: once the page starts reading `res`, it can no longer be cloned.)
+          const copy = res.clone();
+          event.waitUntil(caches.open(SHELL).then((cache) => storePage(cache, copy)).catch(() => {}));
           return res;
         })
         .catch(() => caches.match("/").then((hit) => hit || Response.error())),
