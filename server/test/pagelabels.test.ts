@@ -50,6 +50,14 @@ test("detection: numbers at the top, roman front matter, and an unnumbered inser
   assert.equal(labels[texts.length - 1], "50");
 });
 
+test("detection: two equally long runs either side of an insert still count as a majority", () => {
+  const texts = [...Array.from({ length: 20 }, (_, k) => body(k, String(k + 1))), body(0), body(1), ...Array.from({ length: 20 }, (_, k) => body(k, String(k + 21)))];
+  const labels = detectLabels(texts)!;
+  assert.equal(labels[0], "1");
+  assert.deepEqual(labels.slice(20, 22), [null, null]);
+  assert.equal(labels[22], "21");
+});
+
 test("detection: gives up when the numbers don't line up, and on scans", () => {
   const noise = Array.from({ length: 30 }, (_, k) => body(k, String((k * 37) % 91 + 1)));
   assert.equal(detectLabels(noise), null);
