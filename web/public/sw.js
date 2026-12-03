@@ -7,7 +7,7 @@
  * a redirect to the login page, or the login page itself, never ends up in the cache. API
  * calls and book files always go to the network.
  */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = `library-shell-${VERSION}`;
 const PRECACHE = ["/manifest.webmanifest", "/icons/icon-192.png", "/icons/apple-touch-icon.png"];
 
@@ -15,10 +15,31 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL)
-      .then((cache) => Promise.all(PRECACHE.map((url) => fetch(url, { credentials: "include" }).then((res) => keep(cache, url, res)).catch(() => {}))))
+      .then(async (cache) => {
+        await Promise.all(PRECACHE.map((url) => fetch(url, { credentials: "include" }).then((res) => keep(cache, url, res)).catch(() => {})));
+        await precachePage(cache);
+      })
       .then(() => self.skipWaiting()),
   );
 });
+
+/**
+ * The page and the scripts and styles it names, stored right at install. Without this the app only opens
+ * offline after a second visit: the first page load happens before the worker controls it, so none of its
+ * files would pass through the fetch handler below. A login redirect is never stored (see keep()).
+ */
+async function precachePage(cache) {
+  try {
+    const res = await fetch("/", { credentials: "include" });
+    if (!res.ok || res.redirected || !(res.headers.get("content-type") || "").includes("text/html")) return;
+    const html = await res.clone().text();
+    await keep(cache, "/", res);
+    const files = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]))];
+    await Promise.all(files.map((url) => fetch(url).then((r) => keep(cache, url, r)).catch(() => {})));
+  } catch {
+    // offline now: the next visit stores it
+  }
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(

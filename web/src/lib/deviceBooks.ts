@@ -128,11 +128,31 @@ export async function keepBook(detail: BookDetail): Promise<void> {
     }
     if (!hasRoom(detail.size, est)) throw new Error("Not enough space on this device for this book.");
   }
+  void warmReaderCode(detail.format);
   const rec = (await getKept(detail.id)) ?? { id: detail.id, detail, keptAt: Date.now() };
   rec.detail = detail;
   rec.error = undefined;
   await putKept(rec);
   return start(detail.id);
+}
+
+/**
+ * Loads the reader's code for a format now, so the service worker has stored it: the reader's engines
+ * are separate files that are only fetched when a book of that format is first opened, which would
+ * leave a kept book unreadable offline if it never was.
+ */
+async function warmReaderCode(format: string): Promise<void> {
+  try {
+    await import("foliate-js/view.js");
+    if (format === "epub") await import("foliate-js/epub.js");
+    if (format === "cbz") await import("foliate-js/comic-book.js");
+    if (format === "pdf") {
+      await import("pdfjs-dist");
+      await fetch((await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default);
+    }
+  } catch {
+    // best effort: the reader fetches them itself when it can
+  }
 }
 
 function start(id: string): Promise<void> {
