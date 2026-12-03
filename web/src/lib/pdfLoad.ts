@@ -33,7 +33,8 @@ export async function pdfSource(bookId: string, etagHint?: string) {
     let etag: string;
     let length: number;
     let head: Uint8Array | null = null;
-    if (stored && etagHint && stored.etag === etagHint) {
+    // A kept copy also opens with no ETag hint or no connection (the book's details may be missing offline).
+    if (stored && ((etagHint && stored.etag === etagHint) || (stored.complete && (!etagHint || !navigator.onLine)))) {
       ({ etag, length } = stored);
     } else {
       const part = await fetchPart(url, 0, BLOCK);

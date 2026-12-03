@@ -1,3 +1,6 @@
+import { completeCopy } from "./deviceRecords";
+import { readDeviceFile } from "./deviceFiles";
+
 /**
  * Device storage for pieces of book files (#69), designed to be shared with offline downloads (#13).
  *
@@ -10,10 +13,12 @@
  * calls the `fetchRange` you gave `openBook()` for just the blocks that are missing (neighbouring
  * missing blocks go in one request) and stores them.
  *
- * For #13 (offline): `openBook(...)`, fetch every block through `getRange(0, length)` (or put
- * your own with `putBlocks`), then `markComplete()`. A complete book is pinned: it is never evicted
- * to make room for others, and is only removed by `removeBook(bookId)`. `isComplete(bookId)` tells
- * whether the whole file is on the device.
+ * Kept books (#13): a book the reader chose to keep is a complete file in OPFS (deviceFiles.ts), written by
+ * the download manager (deviceBooks.ts) which reads missing blocks through `getRange(..., { store: false })`
+ * (so blocks already read online are reused, and nothing is stored twice). `openBook()` answers from that
+ * file when its ETag matches, `peek()` and `isComplete()` report it, and the 200 MB limit below never
+ * counts or evicts it. It is only removed by `removeDownload()` (deviceBooks.ts). `markComplete()` is the
+ * older way to pin a copy inside the Cache API; the downloader no longer uses it.
  *
  * The cache holds one small JSON "meta" entry per book (ETag, length, bytes stored, last use,
  * complete) next to the blocks, so the total size is known without scanning the blocks. When the
@@ -140,12 +145,15 @@ export async function removeBook(bookId: string): Promise<void> {
 
 /** What is stored for a book (its ETag and size), or null. No network. */
 export async function peek(bookId: string): Promise<{ etag: string; length: number; complete: boolean } | null> {
+  const kept = await completeCopy(bookId).catch(() => null);
+  if (kept) return { etag: kept.etag, length: kept.length, complete: true };
   const m = (await loadMetas()).get(bookId);
   return m ? { etag: m.etag, length: m.length, complete: m.complete } : null;
 }
 
 /** Whether every block of the book's current file is on this device. */
 export async function isComplete(bookId: string): Promise<boolean> {
+  if (await completeCopy(bookId).catch(() => null)) return true;
   return (await loadMetas()).get(bookId)?.complete === true;
 }
 
@@ -165,8 +173,11 @@ async function evict(keep: string): Promise<void> {
 
 export interface BookChunks {
   readonly length: number;
-  /** The bytes [start, endExclusive) of the file. */
-  getRange(start: number, endExclusive: number): Promise<Uint8Array>;
+  /**
+   * The bytes [start, endExclusive) of the file. With `store: false`, blocks that are not on the device
+   * are fetched but not kept (the downloader writes them to its own file instead).
+   */
+  getRange(start: number, endExclusive: number, opts?: { store?: boolean }): Promise<Uint8Array>;
   /** Stores bytes you already have: `start` is a multiple of BLOCK and the data is whole blocks (the last may be short). */
   put(start: number, data: Uint8Array): void;
   /** Whether the whole file is stored. */
@@ -180,6 +191,11 @@ export interface BookChunks {
  * throw if the server's ETag is not `etag`). Any older version of the same book is dropped.
  */
 export async function openBook(bookId: string, etag: string, length: number, fetchRange: FetchRange): Promise<BookChunks> {
+  const copy = await completeCopy(bookId).catch(() => null);
+  if (copy && copy.etag === etag && copy.length === length) {
+    const file = await readDeviceFile(copy.file);
+    if (file && file.size === length) return deviceChunks(file);
+  }
   const all = await loadMetas();
   const cache = await cachePromise;
   let meta = all.get(bookId);
@@ -235,6 +251,36 @@ export async function openBook(bookId: string, etag: string, length: number, fet
     });
   }
 
+  /** Reads [start, end) from memory or the cache and fetches only what is missing, storing nothing. */
+  async function readThrough(start: number, end: number): Promise<Uint8Array> {
+    const first = Math.floor(start / BLOCK);
+    const last = Math.floor((end - 1) / BLOCK);
+    const out = new Uint8Array(end - start);
+    const missing: number[] = [];
+    for (let i = first; i <= last; i++) {
+      const hit = recall(memKey(bookId, etag, i)) ?? (await fromCache(i));
+      if (!hit) {
+        missing.push(i);
+        continue;
+      }
+      const from = Math.max(start, i * BLOCK);
+      const to = Math.min(end, i * BLOCK + hit.length);
+      out.set(hit.subarray(from - i * BLOCK, to - i * BLOCK), from - start);
+    }
+    // Neighbouring missing blocks go in one request.
+    for (let k = 0; k < missing.length; ) {
+      let j = k;
+      while (j + 1 < missing.length && missing[j + 1] === missing[j]! + 1) j++;
+      const a = Math.max(start, missing[k]! * BLOCK);
+      const b = Math.min(end, (missing[j]! + 1) * BLOCK);
+      const data = await fetchRange(a, b);
+      if (data.length !== b - a) throw new Error("Short read from the server");
+      out.set(data, a - start);
+      k = j + 1;
+    }
+    return out;
+  }
+
   return {
     length,
     isComplete: () => m.complete,
@@ -246,10 +292,11 @@ export async function openBook(bookId: string, etag: string, length: number, fet
       m.complete = true;
       flushLater(bookId);
     },
-    async getRange(start, endExclusive) {
+    async getRange(start, endExclusive, opts) {
       const end = Math.min(endExclusive, length);
       if (start >= end) return new Uint8Array(0);
       m.used = Date.now();
+      if (opts?.store === false) return readThrough(start, end);
       const first = Math.floor(start / BLOCK);
       const last = Math.floor((end - 1) / BLOCK);
       const got = new Map<number, Uint8Array>();
@@ -303,6 +350,20 @@ export async function openBook(bookId: string, etag: string, length: number, fet
         out.set(block.subarray(from - i * BLOCK, to - i * BLOCK), from - start);
       }
       return out;
+    },
+  };
+}
+
+/** A complete file on the device, read in slices (nothing is loaded whole). */
+function deviceChunks(file: File): BookChunks {
+  return {
+    length: file.size,
+    isComplete: () => true,
+    put() {},
+    markComplete() {},
+    async getRange(start, endExclusive) {
+      const end = Math.min(endExclusive, file.size);
+      return start >= end ? new Uint8Array(0) : new Uint8Array(await file.slice(start, end).arrayBuffer());
     },
   };
 }
