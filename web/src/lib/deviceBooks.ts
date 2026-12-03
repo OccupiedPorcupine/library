@@ -9,10 +9,10 @@
  *
  * Blocks already read online (the chunk store) are reused, not fetched again.
  */
-import { api, type BookDetail } from "./api";
+import { api, type BookDetail, type LibraryOverview } from "./api";
 import { BLOCK, openBook, removeBook as dropRangeCache } from "./chunkStore";
 import { deleteKept, getKept, listKept, putKept, type DeviceCopy, type KeptBook } from "./deviceRecords";
-import { DeviceWriter, deviceFileName, deviceSupported, listDeviceFiles, removeDeviceFile } from "./deviceFiles";
+import { DeviceWriter, deviceFileName, deviceSupported, listDeviceFiles, readDeviceFile, removeDeviceFile } from "./deviceFiles";
 import { fetchPart, StaleFileError } from "./fileFetch";
 
 /** Bytes fetched and written per step (8 blocks, one request). */
@@ -310,4 +310,34 @@ export async function removeAllDownloads(): Promise<void> {
 /** The kept books' details with their covers, for showing the library offline. */
 export async function keptBooks(): Promise<{ detail: BookDetail; cover?: Blob; stale: boolean }[]> {
   return (await listKept()).filter((r) => r.have).map((r) => ({ detail: r.detail, cover: r.cover, stale: isStale(r.have, r.detail.fileEtag) }));
+}
+
+/**
+ * The kept file to read this book from, or null to use the network. A copy older than the server's
+ * file is only used offline (online, the current version is read while the new copy downloads).
+ */
+export async function deviceFileFor(book: Pick<BookDetail, "id" | "fileEtag">): Promise<File | null> {
+  const have = (await getKept(book.id))?.have;
+  if (!have || (isStale(have, book.fileEtag) && navigator.onLine)) return null;
+  const file = await readDeviceFile(have.file);
+  return file && file.size === have.length ? file : null;
+}
+
+/** Called with fresh details from the server: keeps the stored details current and refreshes a stale copy. */
+export async function noteDetail(detail: BookDetail): Promise<void> {
+  const rec = await getKept(detail.id);
+  if (!rec) return;
+  await putKept({ ...rec, detail });
+  void refreshIfStale(detail);
+}
+
+/**
+ * The library as it can be shown with no connection: the kept books on one shelf-less list (covers
+ * come from the copies stored with them). Null when nothing is kept.
+ */
+export async function offlineLibrary(): Promise<LibraryOverview | null> {
+  const kept = await keptBooks();
+  if (!kept.length) return null;
+  const books = kept.map(({ detail, cover }) => ({ ...detail, coverUrl: cover ? URL.createObjectURL(cover) : null }));
+  return { shelves: [], virtualShelves: [], unshelved: books, suggestions: [], ai: false };
 }

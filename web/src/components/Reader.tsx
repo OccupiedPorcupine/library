@@ -470,6 +470,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
     api
       .book(bookId)
       .then((b) => {
+        void import("../lib/deviceBooks").then((d) => d.noteDetail(b));
         setZoomState(savedZoom(b));
         try {
           setRtl(b.format === "cbz" && localStorage.getItem(`reader:rtl:${bookId}`) === "1");
@@ -1202,16 +1203,22 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
     (async () => {
       const foliate = await import("foliate-js/view.js");
       // EPUB and CBZ load chapter by chapter, page by page (#71); null means "download the whole file".
-      const remote = book.format === "epub" || book.format === "cbz" ? await (await import("../lib/remoteBook")).openRemoteBook(book) : null;
+      // A copy kept on this device (#13) opens first; otherwise the chapter-by-chapter route below.
+      const kept = await (await import("../lib/deviceBooks")).deviceFileFor(book);
+      const remote = !kept && (book.format === "epub" || book.format === "cbz") ? await (await import("../lib/remoteBook")).openRemoteBook(book) : null;
       remoteBook = remote;
       let file: File | TextBook | object;
       if (remote) file = remote;
       else {
-        const res = await fetch(api.fileUrl(book.id));
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+        let blob: Blob;
+        if (kept) blob = kept;
+        else {
+          const res = await fetch(api.fileUrl(book.id));
+          if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+          blob = await res.blob();
+        }
         // TXT and Markdown are turned into a book foliate can open (#5); the rest it reads itself.
         // foliate-js tells formats apart by file name and type, so give it both.
-        const blob = await res.blob();
         file =
           book.format === "txt" || book.format === "md"
             ? await (await import("../lib/textBook")).makeTextBook(await blob.text(), book.format, book.title)

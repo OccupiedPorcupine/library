@@ -132,7 +132,16 @@ export interface ChatAction {
 }
 
 export const api = {
-  library: () => fetch("/api/library").then((r) => json<LibraryOverview>(r)),
+  library: () =>
+    fetch("/api/library")
+      .then((r) => json<LibraryOverview>(r))
+      // No connection: show what is kept on this device (#13).
+      .catch(async (e) => {
+        if (!(e instanceof TypeError)) throw e;
+        const offline = await (await import("./deviceBooks")).offlineLibrary();
+        if (!offline) throw e;
+        return offline;
+      }),
 
   /** Uploads files in one request, reporting bytes sent as it goes (fetch can't report upload progress). */
   upload: (
@@ -178,7 +187,16 @@ export const api = {
       body: JSON.stringify({ name }),
     }).then((r) => json<{ id: string }>(r)),
 
-  book: (id: string) => fetch(`/api/books/${id}`).then((r) => json<BookDetail>(r)),
+  book: (id: string) =>
+    fetch(`/api/books/${id}`)
+      .then((r) => json<BookDetail>(r))
+      // No connection: the details stored with a kept book (#13).
+      .catch(async (e) => {
+        if (!(e instanceof TypeError)) throw e;
+        const kept = await (await import("./deviceRecords")).getKept(id);
+        if (!kept) throw e;
+        return kept.detail;
+      }),
 
   updateMetadata: (id: string, patch: MetadataPatch) =>
     fetch(`/api/books/${id}/metadata`, {

@@ -70,6 +70,7 @@ export function BookPanel({ bookId, onClose, onChanged, onRead, shelves }: Props
         .book(bookId)
         .then((b) => {
           if (!alive) return;
+          void import("../lib/deviceBooks").then((d) => d.noteDetail(b));
           setBook((prev) => {
             if (prev?.lookupPending && !b.lookupPending) onChanged();
             return b;
