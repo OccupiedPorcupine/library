@@ -190,7 +190,10 @@ test("pack: leaves an already packed file alone", noQpdf.skip && !(await hasQpdf
 test("pack: files above PACK_MAX_MB are skipped and no temp files are left", noQpdf.skip && !(await hasQpdf()) ? noQpdf : {}, async () => {
   const { db, library, storage } = await setup();
   const a = (await library.addBook("a.pdf", samplePdf())).book;
-  const tmpBefore = fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("library-qpdf-")).length;
+  // A temp folder of our own: the shared one also gets library-qpdf-* folders from test files running in parallel.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pack-skip-"));
+  const oldTmp = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
   process.env.PACK_MAX_MB = "0.000001";
   try {
     const jobs = new BookJobs(db, storage, [packPdfStep], { gapMs: 0 });
@@ -198,10 +201,13 @@ test("pack: files above PACK_MAX_MB are skipped and no temp files are left", noQ
     await jobs.idle();
   } finally {
     delete process.env.PACK_MAX_MB;
+    if (oldTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = oldTmp;
   }
   const row = db.prepare("SELECT result FROM book_jobs WHERE book_id = ?").get(a.id) as { result: string };
   assert.equal(row.result, "skipped: larger than PACK_MAX_MB");
-  assert.equal(fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("library-qpdf-")).length, tmpBefore);
+  assert.deepEqual(fs.readdirSync(tmp), []);
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 test("pack: a linearized PDF is repacked (linearized files are slow for pdf.js)", noQpdf.skip && !(await hasQpdf()) ? noQpdf : {}, async () => {
