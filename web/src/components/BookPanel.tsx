@@ -1,3 +1,4 @@
+import { flush as flushOutbox, queueOp } from "../lib/outbox";
 import { KeepDownloaded } from "./KeepDownloaded";
 import { PageNumbers } from "./PageNumbers";
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
@@ -192,7 +193,9 @@ export function BookPanel({ bookId, onClose, onChanged, onRead, shelves }: Props
               const prev = book.shelfIds;
               setBook({ ...book, shelfIds: ids });
               try {
-                await api.setBookShelves(book.id, ids);
+                // Through the outbox (#13): offline it waits and is sent when the connection returns.
+                await queueOp({ kind: "shelves", bookId: book.id, shelfIds: ids, at: new Date().toISOString() });
+                await flushOutbox();
                 onChanged();
               } catch (e) {
                 setBook({ ...book, shelfIds: prev });
