@@ -45,3 +45,7 @@ compose.override.yml
 *.key
 .cloudflared/
 cloudflared*.json
+
+# Local tool folders: Claude Code worktrees, Playwright MCP logs
+.claude/
+.playwright-mcp/
