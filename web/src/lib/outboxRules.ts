@@ -10,7 +10,7 @@ import type { NewAnnotation } from "./annotations";
 export type Op =
   | { kind: "progress"; bookId: string; progress: number; locator?: string; device?: string; at: string }
   | { kind: "ann-create"; bookId: string; id: string; body: NewAnnotation; at: string }
-  | { kind: "ann-update"; bookId: string; id: string; patch: { note?: string | null; color?: string }; at: string }
+  | { kind: "ann-update"; bookId: string; id: string; patch: { note?: string | null; color?: string | null }; at: string }
   | { kind: "ann-delete"; bookId: string; id: string; at: string }
   | { kind: "shelves"; bookId: string; shelfIds: string[]; at: string };
 
