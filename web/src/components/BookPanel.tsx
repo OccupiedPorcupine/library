@@ -1,3 +1,4 @@
+import { KeepDownloaded } from "./KeepDownloaded";
 import { PageNumbers } from "./PageNumbers";
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { api, type BookDetail, type FieldSource, type MetadataPatch, type TocEntry } from "../lib/api";
@@ -315,6 +316,7 @@ function View({
               </svg>
             </button>
           </div>
+          <KeepDownloaded book={book} />
         </div>
       </div>
 
