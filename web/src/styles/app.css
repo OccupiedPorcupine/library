@@ -1634,7 +1634,8 @@ button.toc__row:focus-visible .toc__go {
   gap: 14px;
   padding: max(10px, env(safe-area-inset-top)) 16px 10px;
   border-bottom: 1px solid var(--hairline);
-  background: color-mix(in srgb, var(--surface-raised) 85%, transparent);
+  /* Solid, so nothing behind the reader shows through the toolbar (#95). */
+  background: var(--surface-raised);
 }
 .reader__title {
   display: grid;

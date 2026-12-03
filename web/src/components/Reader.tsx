@@ -571,13 +571,22 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
       else onClose();
     };
     document.addEventListener("keydown", key);
-    const overflow = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", key);
-      document.documentElement.style.overflow = overflow;
-    };
+    return () => document.removeEventListener("keydown", key);
   }, [onClose, tocOpen, marksOpen, menu, fitOpen, typeOpen, searchOpen]);
+
+  // The page behind the reader stays still, and at the top while reading (#95): iOS draws its own blur over
+  // a page scrolled under the status bar, and that blur landed on the reader's toolbar. Put back on close.
+  useEffect(() => {
+    const root = document.documentElement;
+    const overflow = root.style.overflow;
+    const { scrollX, scrollY } = window;
+    root.style.overflow = "hidden";
+    window.scrollTo(0, 0);
+    return () => {
+      root.style.overflow = overflow;
+      window.scrollTo(scrollX, scrollY);
+    };
+  }, []);
 
   // Where to open: a link's own target, else this device's last spot, else (a device that has never
   // opened it) the spot the server has from elsewhere.
