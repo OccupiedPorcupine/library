@@ -143,7 +143,7 @@ export function App() {
     () =>
       api
         .library()
-        .then((d) => (setData(d), setError(null)))
+        .then((d) => (setData(d), setError(null), void import("./lib/autoKeep").then((a) => a.applyAutoKeep(d))))
         .catch((e: Error) => setError(e.message)),
     [],
   );
@@ -157,7 +157,7 @@ export function App() {
     void import("./lib/deviceBooks").then((d) => {
       void d.loadDevice().then(d.resumeDownloads);
     });
-    const back = () => void import("./lib/deviceBooks").then((d) => d.resumeDownloads());
+    const back = () => void import("./lib/deviceBooks").then((d) => d.resumeDownloads().then(() => import("./lib/autoKeep").then((a) => a.applyAutoKeep())));
     addEventListener("online", back);
     return () => removeEventListener("online", back);
   }, []);
