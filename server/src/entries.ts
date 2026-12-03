@@ -12,6 +12,7 @@ import { promisify } from "node:util";
 import zlib from "node:zlib";
 import type { Library } from "./library.js";
 import { HttpError } from "./library.js";
+import { isPreviewWidth, resizeImageToWebp } from "./previews.js";
 import type { Storage } from "./storage/index.js";
 
 const inflateRaw = promisify(zlib.inflateRaw);
@@ -221,16 +222,44 @@ export function registerEntryRoutes(app: FastifyInstance, library: Library, stor
     return { entries: d.entries.map(({ name, size, csize, method }) => ({ name, size, csize, method })), comment: d.comment };
   });
 
-  app.get<{ Params: { id: string; "*": string } }>("/api/books/:id/entry/*", async (req, reply) => {
+  // At most two images are resized at once, so a strip of 300 thumbnails can't swamp the server (#72).
+  let resizing = 0;
+  const resizeWaiters: (() => void)[] = [];
+  const resizeSlot = async () => {
+    while (resizing >= 2) await new Promise<void>((r) => resizeWaiters.push(r));
+    resizing++;
+    return () => {
+      resizing--;
+      resizeWaiters.shift()?.();
+    };
+  };
+
+  app.get<{ Params: { id: string; "*": string }; Querystring: { w?: string } }>("/api/books/:id/entry/*", async (req, reply) => {
     const name = req.params["*"];
     if (!safeEntryName(name)) throw new HttpError(400, "Bad entry path");
+    // ?w=160 (or 1200): a small WebP of an image entry instead of the full picture (comic page thumbnails, #72).
+    const w = req.query.w === undefined ? null : Number(req.query.w);
+    if (w !== null && (!isPreviewWidth(w) || !/^image\/(jpeg|png|gif|webp|bmp|avif)$/.test(entryType(name)))) {
+      throw new HttpError(400, "w must be 160 or 1200 and the entry an image");
+    }
     const { book, dir } = open(req.params.id);
     const entry = (await dir).byName.get(name);
     if (!entry) throw new HttpError(404, "No such entry");
-    const etag = `"${book.file_hash}-${crypto.createHash("sha1").update(name).digest("hex").slice(0, 16)}"`;
+    const etag = `"${book.file_hash}-${crypto.createHash("sha1").update(name).digest("hex").slice(0, 16)}${w ? `-w${w}` : ""}"`;
     reply.header("ETag", etag).header("Cache-Control", immutable);
     if (matches(req.headers["if-none-match"], etag)) return reply.status(304).send();
     const data = await readEntry(storage, book.file_key, book.file_size, entry);
+    if (w) {
+      const done = await resizeSlot();
+      try {
+        const small = await resizeImageToWebp(data, w as 160 | 1200).catch(() => {
+          throw new HttpError(415, "Can't resize this image");
+        });
+        return reply.header("Content-Type", "image/webp").send(small);
+      } finally {
+        done();
+      }
+    }
     return reply
       .header("Content-Type", entryType(name))
       // Book content is untrusted: if one of these URLs is opened directly, scripts in it get no access to the app.

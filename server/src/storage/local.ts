@@ -31,6 +31,19 @@ export class LocalStorage implements Storage {
     await fsp.rename(tmp, full);
   }
 
+  /** Atomic like put: copy next to the target, then rename over it. */
+  async putFile(key: string, filePath: string): Promise<void> {
+    const full = this.resolve(key);
+    await fsp.mkdir(path.dirname(full), { recursive: true });
+    const tmp = `${full}.part`;
+    try {
+      await fsp.copyFile(filePath, tmp);
+      await fsp.rename(tmp, full);
+    } finally {
+      await fsp.rm(tmp, { force: true });
+    }
+  }
+
   async get(key: string, range?: ByteRange): Promise<StoredObject> {
     const full = this.resolve(key);
     const { size } = await fsp.stat(full);

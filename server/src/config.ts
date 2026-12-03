@@ -57,6 +57,11 @@ export const config = {
     loginWindowMs: Number(env("LOGIN_WINDOW_MINUTES", "15")) * 60_000,
     sessionDays: 180,
   },
+  /** Rebuildable page previews (#72): where they live and how much disk they may use before the least recently opened books are dropped. */
+  previews: {
+    dir: path.resolve(env("PREVIEW_CACHE_DIR", path.join(dataDir, "previews"))),
+    maxBytes: Number(env("PREVIEW_CACHE_MB", "2048")) * 1024 * 1024,
+  },
   maxUploadBytes: Number(env("MAX_UPLOAD_MB", "1024")) * 1024 * 1024,
   storage: {
     driver: env("STORAGE_DRIVER", "local") as "local" | "s3",

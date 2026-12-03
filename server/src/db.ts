@@ -15,6 +15,8 @@ export interface BookRow {
   file_name: string;
   file_size: number;
   file_hash: string;
+  /** Starts at 1; bumped when the stored file is rewritten (e.g. linearized), so its ETag changes. */
+  file_version: number;
   cover_key: string | null;
   spine_color: string;
   progress: number;
@@ -176,6 +178,55 @@ const MIGRATIONS: string[] = [
   `,
   // Library search (#12): an FTS5 index kept in step by triggers.
   searchIndexSql(),
+  // Per-book background job (#69): which step has run for which book, at which step version, and
+  // the version of the stored file (part of its ETag; bumped when the file is rewritten).
+  `
+  ALTER TABLE books ADD COLUMN file_version INTEGER NOT NULL DEFAULT 1;
+  CREATE TABLE book_jobs (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    step    TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    result  TEXT NOT NULL,
+    at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    PRIMARY KEY (book_id, step)
+  );
+  `,
+  // PDF page text (#70): one FTS5 row per page, filled by the `page-text` job step, and a status row
+  // per book so "not extracted yet" and "no text layer" can be told apart.
+  `
+  CREATE VIRTUAL TABLE page_text USING fts5(
+    book_id UNINDEXED, page UNINDEXED, text,
+    tokenize = 'unicode61 remove_diacritics 2'
+  );
+  CREATE TABLE page_text_status (
+    book_id   TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    pages     INTEGER NOT NULL,
+    with_text INTEGER NOT NULL,
+    at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE TRIGGER page_text_del AFTER DELETE ON books BEGIN DELETE FROM page_text WHERE book_id = OLD.id; END;
+  `,
+  // Printed page numbers (#76): the label of each PDF page (from the PDF's /PageLabels or detected from
+  // its text), where they came from, and the owner's own correction, which processing never touches.
+  `
+  CREATE TABLE page_labels (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page    INTEGER NOT NULL,
+    label   TEXT NOT NULL,
+    PRIMARY KEY (book_id, page)
+  ) WITHOUT ROWID;
+  CREATE TABLE page_label_status (
+    book_id  TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    source   TEXT NOT NULL,
+    pages    INTEGER NOT NULL,
+    numbered INTEGER NOT NULL
+  );
+  CREATE TABLE page_label_override (
+    book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+    first   INTEGER NOT NULL,
+    roman   INTEGER NOT NULL DEFAULT 0
+  );
+  `,
 ];
 
 /**

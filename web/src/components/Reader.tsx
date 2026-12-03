@@ -7,6 +7,8 @@ import { findInText, MAX_HITS, type BookSearcher, type SearchHit } from "../lib/
 import { deviceName } from "../lib/device";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { wheelSwipe } from "../lib/wheelSwipe";
+import { alignSnapshotText, snapshotComic, snapshotText } from "../lib/pageSnapshot";
+import { canvasBlob, type Capture, getSnapshot, putSnapshot, type Snapshot } from "../lib/snapshot";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
@@ -74,7 +76,7 @@ const PDF_MODE_KEY = "reader:pdf-mode";
 const pageZoom = (format: string) => format === "pdf" || format === "cbz";
 const zoomLimits = (format: string) =>
   format === "pdf" ? { min: 0.4, max: 4, step: 0.25 } : format === "cbz" ? { min: 1, max: 4, step: 0.25 } : { min: 0.7, max: 2, step: 0.1 };
-const savedZoom = (b: BookDetail) => {
+const savedZoom = (b: { id: string; format: string }) => {
   if (!pageZoom(b.format)) return savedTextSize();
   const { min, max } = zoomLimits(b.format);
   try {
@@ -106,7 +108,12 @@ const isDark = () => activeDark ?? appIsDark();
  * EPUB, MOBI/AZW3, FB2 and CBZ render with foliate-js; PDFs with pdf.js.
  * Both engines load only when a book opens, so the shelf page stays light.
  */
-export function Reader({ bookId, at, onClose, onProgress }: Props) {
+export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) {
+  // Closing takes the snapshot first, while the page is still on screen (an unmount would be too late).
+  const onClose = useCallback(() => {
+    captureRef.current();
+    closeReader();
+  }, [closeReader]);
   const [book, setBook] = useState<BookDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
@@ -530,14 +537,15 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
     [bookId, flush],
   );
   useEffect(() => {
-    const hide = () => document.visibilityState === "hidden" && flush(true);
-    const leave = () => flush(true);
+    const hide = () => document.visibilityState === "hidden" && (captureRef.current(), flush(true));
+    const leave = () => (captureRef.current(), flush(true));
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", leave);
     return () => {
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", leave);
       clearTimeout(saveTimer.current);
+      captureRef.current();
       flush(true); // the reader was closed
     };
   }, [flush]);
@@ -569,6 +577,81 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
   // opened it) the spot the server has from elsewhere.
   const serverSpot = book?.locator ? (book.format === "pdf" ? book.locator.replace(/^page:/, "") : book.locator) : null;
   const start = at ?? store.get(bookId) ?? serverSpot;
+
+  // Instant reopen (#73): the snapshot of the last page shows at once, under the chrome, and fades
+  // out when the engine has drawn the real page. Only when it still matches what will be drawn.
+  const snapRef = useRef<(() => Capture | null) | null>(null);
+  const [snap, setSnap] = useState<{ rec: Snapshot; url: string | null; fading: boolean } | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const ready = useRef(false);
+  const snapKey = (format: string) => {
+    const z = savedZoomNow(format);
+    if (format === "pdf") return `pdf|${theme}|z${z}|${pdfPaged ? "p" : "s"}`;
+    if (format === "cbz") return `cbz|${theme}|z${z}|${rtlSaved() ? "r" : "l"}`;
+    return `text|${theme}|s${z}|${JSON.stringify(typo)}`;
+  };
+  const savedZoomNow = (format: string) => (book && book.format === format ? zoom : savedZoom({ id: bookId, format }));
+  const rtlSaved = () => (book ? rtl : (() => { try { return localStorage.getItem(`reader:rtl:${bookId}`) === "1"; } catch { return false; } })());
+  const keyNow = useRef(snapKey);
+  keyNow.current = snapKey;
+  useEffect(() => {
+    let live = true;
+    ready.current = false;
+    void getSnapshot(bookId).then((rec) => {
+      // Too late to help if the page is already drawn: showing it now would only flash over it.
+      if (!live || !rec || ready.current || at || store.get(bookId) !== rec.locator || rec.key !== keyNow.current(rec.format)) return;
+      const url = rec.blob ? URL.createObjectURL(rec.blob) : null;
+      performance.mark("snapshot-shown");
+      setSnap({ rec, url, fading: false });
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookId]);
+  useEffect(() => () => void (snap?.url && URL.revokeObjectURL(snap.url)), [snap?.url]);
+  const onReady = useCallback(() => {
+    if (ready.current) return;
+    ready.current = true;
+    performance.mark("engine-ready");
+    setSnap((s) => (s && !s.fading ? { ...s, fading: true } : s));
+  }, []);
+  // Gone once faded; never shown for a different theme, size or layout, a newer spot from another
+  // device, or a stage of another size (the swap would jump).
+  useEffect(() => {
+    if (!snap?.fading) return;
+    const t = setTimeout(() => setSnap(null), reducedMotion() ? 0 : 220);
+    return () => clearTimeout(t);
+  }, [snap?.fading]);
+  useLayoutEffect(() => {
+    if (!snap || snap.fading) return;
+    // Before the book loads the reader's bars aren't final, so the snapshot is placed by the box it
+    // was taken in, and only used when the window itself is the same size.
+    const r = rootRef.current?.getBoundingClientRect();
+    const stale = !r || Math.abs(r.width - snap.rec.vw) > 2 || Math.abs(r.height - snap.rec.vh) > 2 || snap.rec.key !== snapKey(snap.rec.format) || (book && book.format !== snap.rec.format) || !!jump || !!error;
+    if (stale) setSnap(null);
+  });
+  // Take a snapshot a moment after the page settles, and as the page is hidden or the reader closes.
+  const capture = useCallback(() => {
+    const c = ready.current && !holdSave.current && book ? snapRef.current?.() : null;
+    const locator = store.get(bookId);
+    if (!c || !book || !locator) return;
+    const root = rootRef.current?.getBoundingClientRect();
+    const stage = stageRef.current?.getBoundingClientRect();
+    if (!root || !stage) return;
+    const base = { bookId, format: book.format, locator, key: snapKey(book.format), kind: c.kind, w: c.w, h: c.h, top: stage.top - root.top, vw: root.width, vh: root.height, html: c.html, savedAt: Date.now() };
+    void Promise.resolve(c.blob).then((blob) => {
+      if (c.kind !== "html" && !blob) return;
+      void putSnapshot({ ...base, blob: blob ?? undefined });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookId, book]);
+  const captureRef = useRef(capture);
+  captureRef.current = capture;
+  useEffect(() => {
+    const t = setTimeout(() => captureRef.current(), 1800);
+    return () => clearTimeout(t);
+  }, [where.fraction, here, theme, zoom, pdfPaged, rtl, typo]);
   // "p. 3 / 8" for pages, "42%" otherwise; while dragging, where it would land.
   const shown = scrub ?? where.fraction;
   const total = where.page?.pages;
@@ -695,13 +778,13 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
       {searchOpen && canSearch && <ReaderSearch query={sq} onQuery={setSq} hits={hits} state={sstate} progress={sprog} note={snote} onGo={goToHit} onClear={clearSearch} />}
       {typeOpen && book && !pageZoom(book.format) && <TypePanel t={typo} onChange={updateTypo} theme={themePref} onTheme={pickTheme} />}
 
-      <div className="reader__stage">
+      <div className="reader__stage" ref={stageRef}>
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
         {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} labels={labels} paged={pdfPaged} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} labels={labels} paged={pdfPaged} snapRef={snapRef} onReady={onReady} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
-          <FoliateViewer key={`${book.id}:${rtl ? "rtl" : "ltr"}`} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <FoliateViewer key={`${book.id}:${rtl ? "rtl" : "ltr"}`} snapRef={snapRef} onReady={onReady} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book?.format === "cbz" && theme !== "light" && <div className="reader__dim" aria-hidden />}
         {bookmarkHere && <span className="reader__ribbon" aria-hidden />}
@@ -783,6 +866,8 @@ export function Reader({ bookId, at, onClose, onProgress }: Props) {
           <span className="reader__pct">{scrubLabel}</span>
         )}
       </footer>
+
+      {snap && <SnapshotView snap={snap} theme={theme} />}
 
       {jump && (
         <div className="reader__jump" role="status">
@@ -886,6 +971,10 @@ interface EngineProps {
   labels?: PageLabels | null;
   /** PDFs: one page at a time (#68) rather than one long scroll. */
   paged?: boolean;
+  /** The engine fills this in: a picture of what's on screen, for the next reopen (#73). */
+  snapRef: React.MutableRefObject<(() => Capture | null) | null>;
+  /** The engine calls this once the page it opened at is drawn. */
+  onReady: () => void;
   /** Pinch handling for content the reader's own listeners can't see (the book's frames). */
   pinch: () => PinchHandlers;
   /** The engine fills this in: what zoom each Fit option means for the page on screen (#43). */
@@ -963,6 +1052,17 @@ const MIME: Record<string, string> = {
   azw3: "application/vnd.amazon.ebook",
 };
 
+/** The snapshot of the last page, laid over the stage until the engine has drawn the real one (#73). */
+function SnapshotView({ snap, theme }: { snap: { rec: Snapshot; url: string | null; fading: boolean }; theme: ResolvedTheme }) {
+  const { rec, url, fading } = snap;
+  return (
+    <div className={`snap snap--${rec.kind} snap--${rec.format}${fading ? " is-fading" : ""}`} data-snap-theme={theme} style={{ top: rec.top, left: 0, width: rec.w, height: rec.h }} aria-hidden>
+      {rec.format === "cbz" && theme !== "light" && <div className="reader__dim" aria-hidden />}
+      {rec.kind === "html" ? <iframe sandbox="allow-same-origin" srcDoc={rec.html} tabIndex={-1} title="" onLoad={(e) => alignSnapshotText(e.currentTarget.contentDocument)} /> : url && <img src={url} alt="" width={rec.w} height={rec.h} draggable={false} />}
+    </div>
+  );
+}
+
 function bookCss(theme: ResolvedTheme, size = 1, t: Typography = DEFAULT_TYPOGRAPHY) {
   const c = CONTENT[theme];
   const dark = c.dark;
@@ -983,8 +1083,10 @@ function bookCss(theme: ResolvedTheme, size = 1, t: Typography = DEFAULT_TYPOGRA
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fitRef, originRef, seekRef, searchRef, thumbRef, zoomKey, typo, theme, rtl, marks, markList, clearSel }: EngineProps) {
+function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady, zoom, pinch, fitRef, originRef, seekRef, searchRef, thumbRef, zoomKey, typo, theme, rtl, marks, markList, clearSel }: EngineProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  // The visible range of the last relocate: what a snapshot copies (#73).
+  const lastRange = useRef<Range | null>(null);
   const viewRef = useRef<FoliateView | null>(null);
   const marksLayer = useRef<ReturnType<typeof attachFoliateMarks> | null>(null);
   useEffect(() => marksLayer.current?.sync(), [markList]);
@@ -1122,10 +1224,18 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       viewRef.current = view;
       marksLayer.current = attachFoliateMarks(view, () => marks.current, isDark);
       clearSel.current = () => marksLayer.current?.clearSelection();
+      // The comic page(s) on screen as pixels (at 100% zoom, where they open), or the visible text as markup.
+      snapRef.current = () => {
+        if (book.format === "cbz") return zoomRef.current === 1 ? snapshotComic(pageDocs.current, hostRef.current) : null;
+        return typeRef.current.flow === "scrolled" ? null : snapshotText(lastRange.current, hostRef.current);
+      };
       view.addEventListener("relocate", (e) => {
+        lastRange.current = (e as CustomEvent<{ range?: Range }>).detail.range ?? null;
         const loc = (e as CustomEvent<{ fraction: number; cfi: string; tocItem?: { label: string }; section?: { current: number; total: number } }>).detail;
         cbzIndex.current = loc.section?.current ?? 0;
         remoteBook?.prefetch?.(cbzIndex.current);
+        // Comics are ready when their picture is drawn (below), not when the page is located.
+        if (book.format !== "cbz") onReady();
         onReport(loc.fraction ?? 0, loc.cfi, loc.tocItem?.label?.trim(), book.format === "cbz" && loc.section ? { page: loc.section.current + 1, pages: loc.section.total } : undefined);
         // Pages within a chapter slide in the renderer itself; a new chapter is a fresh page,
         // so slide that in from the side the reader turned towards.
@@ -1149,6 +1259,12 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       // don't reach the document's own listeners).
       view.addEventListener("load", (e) => {
         const doc = (e as CustomEvent<{ doc: Document }>).detail.doc;
+        if (book.format === "cbz") {
+          const img = doc.querySelector("img");
+          const drawn = () => requestAnimationFrame(() => requestAnimationFrame(onReady));
+          if (img?.complete && img.naturalWidth) drawn();
+          else img?.addEventListener("load", drawn, { once: true });
+        }
         doc.addEventListener("keydown", pageKeys);
         doc.addEventListener("wheel", swipe, { passive: false });
         // Pinch points are relative to the page frame; the reader wants them on screen.
@@ -1204,8 +1320,10 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
         thumbRef.current = {
           count: sections.length,
           go: (n) => void view.goTo(n - 1),
-          render: (n) =>
-            queue(async () => {
+          render: (n) => {
+            // Served on demand (#71): the server sends a small WebP of the page (#72) instead of the full image.
+            if (remote) return Promise.resolve(`/api/books/${book.id}/entry/${(sections[n - 1] as unknown as { id: string }).id.split("/").map(encodeURIComponent).join("/")}?w=160`);
+            return queue(async () => {
               const section = sections[n - 1]!;
               const html = await (await fetch(await section.load())).text();
               const img = /src="([^"]+)"/.exec(html)?.[1];
@@ -1218,7 +1336,8 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
               bitmap.close();
               if (Math.abs(n - 1 - cbzIndex.current) > 2) section.unload?.();
               return canvas.toDataURL("image/jpeg", 0.7);
-            }),
+            });
+          },
         };
       }
       // A saved spot can stop fitting (e.g. a book repacked from comic to EPUB): start over then.
@@ -1235,6 +1354,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, zoom, pinch, fit
       viewRef.current?.remove();
       viewRef.current = null;
       marksLayer.current = null;
+      snapRef.current = null;
     };
     // Open once per book; later jumps go through goRef.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1266,7 +1386,14 @@ type PdfDoc = import("pdfjs-dist").PDFDocumentProxy;
 /** Canvases past this many pixels fail on iOS Safari, so a very zoomed page is drawn a little softer instead. */
 const MAX_CANVAS_PIXELS = 16_000_000;
 
-function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth, labels, paged = false, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
+// Page previews come from the server (#72). If the first few all fail (the server has no pdftoppm),
+// stop asking for them for the rest of the session.
+let previewErrors = 0;
+const previewsOff = () => previewErrors >= 3;
+const previewFailed = () => void previewErrors++;
+const previewWorked = () => void (previewErrors = 0);
+
+function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth, labels, paged = false, snapRef, onReady, fitRef, originRef, seekRef, searchRef, thumbRef, theme, marks, markList, clearSel }: EngineProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const [pageW, setPageW] = useState(612);
@@ -1289,6 +1416,8 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   const paintRef = useRef(() => {});
   paintRef.current = () => scrollRef.current && paintSearch(scrollRef.current, searchWordsRef.current);
   useEffect(() => () => paintSearch(document.body, []), []);
+  const readyCb = useRef(onReady);
+  readyCb.current = onReady;
   const dirRef = useRef<1 | -1>(1);
 
   useEffect(() => {
@@ -1299,7 +1428,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
       // Range requests: big PDFs show their first pages before the whole file arrives.
-      loaded = await pdfjs.getDocument({ url: api.fileUrl(book.id), disableAutoFetch: true, rangeChunkSize: 512 * 1024 }).promise;
+      loaded = await pdfjs.getDocument(await (await import("../lib/pdfLoad")).pdfSource(book.id, book.fileEtag)).promise;
       if (cancelled) return void loaded.destroy();
       const first = await loaded.getPage(1);
       const vp = first.getViewport({ scale: 1 });
@@ -1413,14 +1542,61 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     };
   }, [goRef, seekRef, goToPage, doc]);
 
+  // For the next reopen (#73): the stage as the reader will lay it out on open, with the page being
+  // read first (at the top, centred or left-aligned like the real layout) and, scrolling, those below it.
+  useEffect(() => {
+    if (!doc) return;
+    snapRef.current = () => {
+      const sc = scrollRef.current;
+      if (!sc || !sc.clientWidth || !sc.clientHeight) return null;
+      const w = sc.clientWidth;
+      const h = sc.clientHeight;
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      const out = document.createElement("canvas");
+      out.width = Math.round(w * dpr);
+      out.height = Math.round(h * dpr);
+      const ctx = out.getContext("2d")!;
+      const first = pagedRef.current ? curRef.current : anchor.current;
+      // Scrolling opens with the page's top at the top edge (page 1 keeps the padding above it).
+      let y = !pagedRef.current && first > 1 ? 0 : 24;
+      let drew = false;
+      for (let n = first; n <= doc.numPages && y < h; n++) {
+        const slot = sc.querySelector<HTMLElement>(`[data-page="${n}"]`);
+        const c = slot?.querySelector("canvas");
+        if (!slot || !c || slot.classList.contains("is-stale")) {
+          if (n === first) return null;
+          break;
+        }
+        const x = slot.offsetWidth <= w - 32 ? 16 + (w - 32 - slot.offsetWidth) / 2 : 16;
+        ctx.drawImage(c, x * dpr, y * dpr, slot.offsetWidth * dpr, slot.offsetHeight * dpr);
+        drew = true;
+        if (pagedRef.current) break;
+        y += slot.offsetHeight + 18;
+      }
+      return drew ? { kind: "image", w, h, blob: canvasBlob(out) } : null;
+    };
+    return () => {
+      snapRef.current = null;
+    };
+  }, [doc, snapRef]);
+
   // Page thumbnails (#6): small renders, one at a time, only of pages the strip asks for.
   useEffect(() => {
     if (!doc) return;
     const queue = serial();
+    // The server's 160 px pictures (#72): no pdf.js work and no range requests for the strip. Without
+    // them (pdftoppm missing on the server) the pages are drawn small by pdf.js as before.
+    const small = (n: number) => `/api/books/${book.id}/pages/${n}.webp?w=160`;
+    const served = fetch(small(1)).then((r) => r.ok, () => false);
     thumbRef.current = {
       count: doc.numPages,
       go: (n) => goRef.current(String(n)),
-      render: (n) =>
+      render: async (n) => {
+        if (await served) return small(n);
+        return drawn(n);
+      },
+    };
+    const drawn = (n: number) =>
         queue(async () => {
           const page = await doc.getPage(n);
           const scale = 120 / page.getViewport({ scale: 1 }).width;
@@ -1431,11 +1607,11 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           await page.render({ canvas, canvasContext: canvas.getContext("2d")!, viewport: vp }).promise;
           page.cleanup();
           return canvas.toDataURL("image/jpeg", 0.7);
-        }),
-    };
+        });
     return () => {
       thumbRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, goRef, thumbRef]);
 
   // Search the text of every page (#12), page by page so the first matches show quickly.
@@ -1532,6 +1708,35 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     const slots = root.querySelectorAll<HTMLElement>("[data-page]");
     slots.forEach((el) => el.classList.add("is-stale"));
 
+    // The server's picture of the page (#72) sits in the slot until pdf.js has drawn the page: same
+    // size as the slot, and replaced by the canvas in the same step, so nothing moves.
+    const showPreview = (slot: HTMLElement) => {
+      if (slot.firstChild || previewsOff()) return;
+      // Pages on screen get theirs at once. The ones just outside wait a moment and ask at low priority,
+      // so they don't share the connection with the page being read.
+      const r = slot.getBoundingClientRect();
+      const box = root.getBoundingClientRect();
+      const onScreen = r.bottom > box.top && r.top < box.bottom && r.right > box.left && r.left < box.right;
+      if (!onScreen) {
+        setTimeout(() => !dead && (want.has(slot) || map.has(Number(slot.dataset.page))) && addPreview(slot, false), 400);
+        return;
+      }
+      addPreview(slot, true);
+    };
+    const addPreview = (slot: HTMLElement, high: boolean) => {
+      if (slot.firstChild || previewsOff()) return;
+      const img = new Image();
+      img.fetchPriority = high ? "high" : "low";
+      img.className = "pdf-page__preview";
+      img.alt = "";
+      img.draggable = false;
+      img.decoding = "async";
+      img.onerror = () => (img.remove(), previewFailed());
+      img.onload = previewWorked;
+      img.src = `/api/books/${book.id}/pages/${slot.dataset.page}.webp?w=1200`;
+      slot.append(img);
+    };
+
     const draw = (slot: HTMLElement) => {
       const n = Number(slot.dataset.page);
       let task: { cancel(): void } | null = null;
@@ -1570,6 +1775,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           slot.append(div);
           slot.classList.remove("is-stale");
           paintRef.current();
+          if (n === (pagedRef.current ? curRef.current : anchor.current)) readyCb.current();
         })
         .catch(() => {})
         .finally(finish);
@@ -1597,7 +1803,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           const slot = e.target as HTMLElement;
           const n = Number(slot.dataset.page);
           if (e.isIntersecting) {
-            if (!map.has(n)) want.add(slot);
+            if (!map.has(n)) (want.add(slot), showPreview(slot));
           } else {
             want.delete(slot);
             if (map.has(n)) {
@@ -1618,7 +1824,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       slots.forEach((slot) => {
         const n = Number(slot.dataset.page);
         if (Math.abs(n - c) <= 1) {
-          if (!map.has(n)) want.add(slot);
+          if (!map.has(n)) (want.add(slot), showPreview(slot));
         } else {
           want.delete(slot);
           if (map.has(n)) {
@@ -1835,6 +2041,12 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           data-paged={paged ? "" : undefined}
           style={preview !== null ? { transform: `scale(${preview / zoom})`, transformOrigin: previewOrigin() } : undefined}
         >
+          {!doc && !previewsOff() && (
+            // Before pdf.js has its data: the picture of the page being opened, so there is never a blank screen.
+            <div className="pdf-page pdf-page--early" style={{ width }}>
+              <img className="pdf-page__preview" src={`/api/books/${book.id}/pages/${anchor.current}.webp?w=1200`} alt="" draggable={false} onError={previewFailed} onLoad={previewWorked} />
+            </div>
+          )}
           {doc &&
             Array.from({ length: doc.numPages }, (_, i) => {
               const n = i + 1;

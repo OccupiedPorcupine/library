@@ -1,3 +1,4 @@
+import { effectiveLabels, type LabelSummary } from "./pageLabels.js";
 import crypto from "node:crypto";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -57,6 +58,8 @@ export interface BookDetailDto extends BookDto {
   subjects: string[];
   toc: TocEntry[];
   fileName: string;
+  /** ETag of the stored file (content hash + version); the reader keys its cached chunks with it (#69). */
+  fileEtag: string;
   sources: Sources;
   metaCheckedAt: string | null;
   /** True while a background online lookup is still due. */
@@ -65,6 +68,8 @@ export interface BookDetailDto extends BookDto {
   /** Exact position to resume at (CFI, or "page:N" for PDFs), and which device saved it. */
   locator: string | null;
   progressDevice: string | null;
+  /** Printed page numbers (PDFs, #76): where they come from and how many pages have one. */
+  pageLabels: LabelSummary | null;
 }
 
 export type MetadataPatch = Partial<Omit<BookMeta, "isbn10">>;
@@ -118,17 +123,22 @@ function rowMeta(b: BookRow): BookMeta {
   };
 }
 
+/** The file route's ETag: the hash of the original upload plus the file version. */
+export const fileEtag = (b: Pick<BookRow, "file_hash" | "file_version">) => `"${b.file_hash}-${b.file_version}"`;
+
 export function toDetailDto(b: BookRow, shelfIds: string[]): BookDetailDto {
   return {
     ...toDto(b),
     ...rowMeta(b),
     fileName: b.file_name,
+    fileEtag: fileEtag(b),
     sources: JSON.parse(b.meta_sources || "{}") as Sources,
     metaCheckedAt: b.meta_checked_at,
     lookupPending: false,
     shelfIds,
     locator: b.locator,
     progressDevice: b.progress_device,
+    pageLabels: null,
   };
 }
 
@@ -153,6 +163,10 @@ export interface LibraryOptions {
   background?: boolean;
   /** First wait before retrying Google Books lookups that were rate limited; doubles up to an hour. Default 1 minute. */
   googleRetryMs?: number;
+  /** Called for every newly indexed book (the per-book background job picks it up, #69). */
+  onBookAdded?: (id: string) => void;
+  /** Called after a book is deleted, to remove anything derived from it (page previews, #72). */
+  onBookDeleted?: (id: string) => Promise<void> | void;
 }
 
 /** "Recently added" covers this many days. */
@@ -179,7 +193,7 @@ export class Library {
     );
     const b = this.getBook(id);
     const pending = (!!this.opts.online && !b.meta_checked_at) || (aiEnabled(this.opts.ai) && !b.ai_checked_at);
-    return { ...toDetailDto(b, shelfIds), tags: tagsOfBook(this.db, id), lookupPending: pending };
+    return { ...toDetailDto(b, shelfIds), tags: tagsOfBook(this.db, id), lookupPending: pending, pageLabels: effectiveLabels(this.db, id)?.summary ?? null };
   }
 
   getBook(id: string): BookRow {
@@ -267,6 +281,7 @@ export class Library {
     this.db.prepare("UPDATE books SET text_sample = ? WHERE id = ?").run(meta.sampleText ?? null, id);
     if (shelfId) this.addToShelf(shelfId, id);
     this.enqueue(id);
+    this.opts.onBookAdded?.(id);
     return toDto(this.getBook(id));
   }
 
@@ -914,6 +929,7 @@ export class Library {
     this.db.prepare("DELETE FROM books WHERE id = ?").run(id);
     await this.storage.delete(b.file_key);
     if (b.cover_key) await this.storage.delete(b.cover_key);
+    await Promise.resolve(this.opts.onBookDeleted?.(id)).catch((e) => this.opts.log?.("removing derived files", e));
   }
 
   /**
