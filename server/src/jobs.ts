@@ -52,6 +52,8 @@ export interface JobContext {
    * duplicate detection still works), updates the size and bumps `file_version` (the ETag changes).
    */
   replaceFile: (data: Buffer) => Promise<void>;
+  /** True once the runner is shutting down: long steps should stop early (return "unavailable" to be resumed at the next start). */
+  stopping: () => boolean;
   /** Streams the book's current file to a local path without holding it in memory. */
   readToFile: (filePath: string) => Promise<void>;
   /** Like replaceFile, from a local file; streams when the storage driver supports it. */
@@ -187,6 +189,7 @@ export class BookJobs {
       db: this.db,
       storage: this.storage,
       log: (msg, err) => this.opts.log?.(msg, err),
+      stopping: () => this.closed,
       read: async () => readAll((await this.storage.get(book.file_key)).stream),
       replaceFile: (data) => this.swap(book, data.length, () => this.storage.put(book.file_key, data, CONTENT_TYPES[book.format])),
       readToFile: async (filePath) => {

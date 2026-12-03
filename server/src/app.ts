@@ -3,6 +3,7 @@ import type { ChatAction } from "./metadata/ai.js";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
 import fs from "node:fs";
+import { pipeline } from "node:stream/promises";
 import type { Config } from "./config.js";
 import { registerAuth } from "./auth.js";
 import { registerSearchRoutes } from "./search.js";
@@ -15,6 +16,8 @@ import { fileEtag, HttpError, Library, type MetadataPatch } from "./library.js";
 import { createStorage, type Storage } from "./storage/index.js";
 import { BookJobs } from "./jobs.js";
 import { BOOK_STEPS } from "./jobSteps.js";
+import { registerPreviewRoutes } from "./previewRoutes.js";
+import { PreviewService, registerPreviewService } from "./previews.js";
 
 export async function buildApp(
   config: Config,
@@ -28,7 +31,18 @@ export async function buildApp(
   const jobs = new BookJobs(db, storage, BOOK_STEPS, {
     log: (msg, err) => (err ? app.log.warn({ err }, msg) : app.log.info(msg)),
   });
+  // Page previews (#72): a size-capped cache of rendered PDF pages on local disk.
+  const previews = new PreviewService(
+    config.previews.dir,
+    config.previews.maxBytes,
+    async (book, to) => {
+      await pipeline((await storage.get(book.file_key)).stream, fs.createWriteStream(to));
+    },
+    (msg, err) => (err ? app.log.warn({ err }, msg) : app.log.info(msg)),
+  );
+  registerPreviewService(db, previews);
   const library = new Library(db, storage, {
+    onBookDeleted: (id) => previews.deleteBook(id),
     onBookAdded: (id) => opts.background !== false && jobs.enqueue(id),
     online: config.metadataOnline,
     onlineOptions: { googleBooksKey: config.googleBooksApiKey, fetch: opts.fetch },
@@ -39,6 +53,7 @@ export async function buildApp(
   });
   app.addHook("onClose", async () => {
     await jobs.close();
+    await previews.close();
     library.close();
     db.close();
   });
@@ -66,6 +81,7 @@ export async function buildApp(
   registerTagRoutes(app, db);
   registerSearchRoutes(app, db);
   registerEntryRoutes(app, library, storage);
+  registerPreviewRoutes(app, library, previews);
 
   app.post("/api/library/scan", async () => library.scan());
 
