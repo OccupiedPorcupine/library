@@ -107,12 +107,17 @@ async function coverBlob(detail: BookDetail): Promise<Blob | undefined> {
  * message if there is no room or storage is unavailable. Calling again for a book already being
  * downloaded returns that download.
  */
-export async function keepBook(detail: BookDetail): Promise<void> {
+export async function keepBook(detail: BookDetail, source: "manual" | "auto" = "manual"): Promise<void> {
   if (!deviceSupported()) throw new Error("This browser can't keep books on the device. On iPhone, add the app to your Home Screen first.");
   const existing = running.get(detail.id);
   if (existing) return existing;
-  const have = (await getKept(detail.id))?.have;
-  if (have && !isStale(have, detail.fileEtag)) return;
+  const had = await getKept(detail.id);
+  const have = had?.have;
+  if (have && !isStale(have, detail.fileEtag)) {
+    // Asking for a book a rule already keeps makes it yours: rules no longer remove it.
+    if (source === "manual" && had?.source === "auto") await putKept({ ...had, source: "manual" });
+    return;
+  }
   // Persistence first: it is what stops the browser clearing the download when space runs low.
   try {
     emit({ persisted: (await navigator.storage.persist?.()) ?? null });
@@ -129,7 +134,9 @@ export async function keepBook(detail: BookDetail): Promise<void> {
     if (!hasRoom(detail.size, est)) throw new Error("Not enough space on this device for this book.");
   }
   void warmReaderCode(detail.format);
-  const rec = (await getKept(detail.id)) ?? { id: detail.id, detail, keptAt: Date.now() };
+  const rec: KeptBook = (await getKept(detail.id)) ?? { id: detail.id, detail, keptAt: Date.now(), source };
+  // A copy kept before sources existed counts as kept by hand.
+  rec.source = source === "manual" || (rec.source ?? "manual") === "manual" ? "manual" : "auto";
   rec.detail = detail;
   rec.error = undefined;
   await putKept(rec);
@@ -300,7 +307,7 @@ async function requireRec(id: string): Promise<KeptBook> {
 export async function refreshIfStale(detail: BookDetail): Promise<void> {
   const rec = await getKept(detail.id);
   if (!rec?.have || !isStale(rec.have, detail.fileEtag) || !navigator.onLine) return;
-  await keepBook(detail).catch(() => {});
+  await keepBook(detail, rec.source ?? "manual").catch(() => {});
 }
 
 /** Picks up downloads that were cut off (reload, lost connection). Call at start and when back online. */
@@ -360,4 +367,33 @@ export async function offlineLibrary(): Promise<LibraryOverview | null> {
   if (!kept.length) return null;
   const books = kept.map(({ detail, cover }) => ({ ...detail, coverUrl: cover ? URL.createObjectURL(cover) : null }));
   return { shelves: [], virtualShelves: [], unshelved: books, suggestions: [], ai: false };
+}
+
+/** The books on this device and how each got there (for the automatic rules). */
+export async function keptSources(): Promise<Map<string, "manual" | "auto">> {
+  return new Map((await listKept()).filter((r) => r.have || r.want).map((r) => [r.id, r.source ?? "manual"]));
+}
+
+/** Space the kept books take, and what the browser says this app stores in all. */
+export async function deviceUsage(): Promise<{ books: number; bytes: number; usage?: number; quota?: number }> {
+  const kept = (await listKept()).filter((r) => r.have);
+  let est: StorageEstimate | undefined;
+  try {
+    est = await navigator.storage?.estimate?.();
+  } catch {
+    // unknown
+  }
+  return { books: kept.length, bytes: kept.reduce((n, r) => n + (r.have?.length ?? 0), 0), usage: est?.usage, quota: est?.quota };
+}
+
+/** Asks the browser again to keep this app's storage (it may say no, e.g. in an ordinary Safari tab). */
+export async function requestPersistence(): Promise<boolean> {
+  let ok = false;
+  try {
+    ok = (await navigator.storage.persist?.()) ?? false;
+  } catch {
+    // not allowed
+  }
+  emit({ persisted: ok });
+  return ok;
 }

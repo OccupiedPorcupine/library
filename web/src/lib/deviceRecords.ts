@@ -24,6 +24,8 @@ export interface KeptBook {
   detail: BookDetail;
   cover?: Blob;
   keptAt: number;
+  /** Kept by hand ("manual": never removed for you) or by a rule such as a marked shelf ("auto"). */
+  source?: "manual" | "auto";
 }
 
 const STORE = "books";
