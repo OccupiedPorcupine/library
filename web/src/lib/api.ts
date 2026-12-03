@@ -1,4 +1,5 @@
 import type { Annotation } from "./annotations";
+import type { LabelInfo } from "./pageLabels";
 import { notifyUnauthorized } from "./auth";
 export interface Book {
   id: string;
@@ -54,6 +55,8 @@ export interface BookDetail extends Book {
   lookupPending: boolean;
   shelfIds: string[];
   tags: string[];
+  /** Printed page numbers (PDFs, #76): where they come from and how many pages have one. */
+  pageLabels?: Pick<LabelInfo, "source" | "pages" | "numbered" | "override"> | null;
 }
 
 export type MetadataPatch = Partial<
@@ -207,6 +210,11 @@ export const api = {
     if (filters.status) p.set("status", filters.status);
     return fetch(`/api/search?${p}`, { signal }).then((r) => json<{ books: Book[]; notes: NoteHit[]; text?: TextHit[] }>(r));
   },
+  /** The printed page numbers of a PDF, and the owner's correction (#76). */
+  pageLabels: (id: string) => fetch(`/api/books/${id}/page-labels`).then((r) => json<LabelInfo>(r)),
+  setPageLabels: (id: string, first: number, roman: boolean) =>
+    fetch(`/api/books/${id}/page-labels`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ first, roman }) }).then((r) => json<LabelInfo>(r)),
+  clearPageLabels: (id: string) => fetch(`/api/books/${id}/page-labels`, { method: "DELETE" }).then((r) => (r.ok ? undefined : Promise.reject(new Error(`${r.status}`)))),
   /** Search inside one PDF on the server (#70). `state` is "pending" before its text is extracted, "none" for a scan. */
   bookSearch: (id: string, q: string, signal?: AbortSignal) =>
     fetch(`/api/books/${id}/search?${new URLSearchParams({ q })}`, { signal }).then((r) => json<{ state: "ready" | "pending" | "none"; hits: PageTextHit[] }>(r)),

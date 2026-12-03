@@ -145,11 +145,14 @@ export function MarksPanel({
   onGo,
   onEdit,
   onDelete,
+  pageLabel,
 }: {
   list: Annotation[];
   onGo: (a: Annotation) => void;
   onEdit: (a: Annotation) => void;
   onDelete: (a: Annotation) => void;
+  /** The printed number of a PDF page (#76); the page's place in the file when omitted. */
+  pageLabel?: (page: number) => string;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const shown = list.filter((a) =>
@@ -183,7 +186,7 @@ export function MarksPanel({
                   ) : (
                     <span className="marks-dot" style={{ "--swatch": SWATCH[a.color ?? "yellow"].light } as CSSProperties} aria-hidden />
                   )}
-                  {where(a)}
+                  {where(a, pageLabel)}
                 </span>
                 {a.text && <span className="marks-item__text">{a.text}</span>}
                 {a.note && <span className="marks-item__note">{a.note}</span>}
@@ -206,9 +209,12 @@ export function MarksPanel({
   );
 }
 
-function where(a: Annotation) {
+function where(a: Annotation, pageLabel?: (page: number) => string) {
   const pct = `${Math.round(a.fraction * 100)}%`;
-  if (a.page != null) return a.label ? `${a.label} · p. ${a.page}` : `Page ${a.page}`;
+  if (a.page != null) {
+    const p = pageLabel ? pageLabel(a.page) : String(a.page);
+    return a.label ? `${a.label} · p. ${p}` : `Page ${p}`;
+  }
   return a.label ? `${a.label} · ${pct}` : pct;
 }
 
