@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { Format } from "../db.js";
 import { extractEpub } from "./epub.js";
+import { extractFb2 } from "./fb2.js";
 import { extractCbz } from "./cbz.js";
 import { extractMobi } from "./mobi.js";
 import { extractPdf } from "./pdf.js";
@@ -92,6 +93,8 @@ export async function extractMeta(format: Format, data: Buffer): Promise<Extract
       case "mobi":
       case "azw3":
         return await extractMobi(data);
+      case "fb2":
+        return await extractFb2(data);
       case "txt":
       case "md":
         return { sampleText: data.subarray(0, 8000).toString("utf8") };
