@@ -19,6 +19,7 @@ import { BOOK_STEPS } from "./jobSteps.js";
 import { registerPreviewRoutes } from "./previewRoutes.js";
 import { PreviewService, registerPreviewService } from "./previews.js";
 import { registerLabelRoutes } from "./pageLabels.js";
+import { startPeriodicScan, type PeriodicScan } from "./scanner.js";
 
 export async function buildApp(
   config: Config,
@@ -52,15 +53,27 @@ export async function buildApp(
     background: opts.background,
     log: (msg, err) => app.log.warn({ err }, msg),
   });
+  // Periodic scan for files put into storage without an upload (#3); off in tests and with SCAN_INTERVAL_MINUTES=0.
+  let scanner: PeriodicScan | null = null;
   app.addHook("onClose", async () => {
+    const scanning = scanner?.stop();
     await jobs.close();
     await previews.close();
     library.close();
+    await scanning;
     db.close();
   });
   app.addHook("onReady", async () => {
     void library.resumeQueue().catch((e) => app.log.error(e));
     if (opts.background !== false) jobs.resume();
+    if (opts.background !== false && config.scanIntervalMinutes > 0) {
+      scanner = startPeriodicScan(() => library.scan(), {
+        intervalMs: config.scanIntervalMinutes * 60_000,
+        // The first look shortly after startup, so files added while the server was down show up.
+        firstDelayMs: 15_000,
+        log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+      });
+    }
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
