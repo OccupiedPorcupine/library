@@ -557,6 +557,8 @@ function TopBar({ query, onQuery, onUpload, onNotes }: { query: string; onQuery:
   const fileRef = useRef<HTMLInputElement>(null);
   return (
     <header className="topbar">
+      {/* A solid strip behind the status bar, so iOS fills it with one colour instead of its blur (#95). */}
+      <div className="edge-top" aria-hidden="true" />
       <a className="brand" href="/">
         <Logo />
         <span>Library</span>
