@@ -67,10 +67,11 @@ export async function buildApp(
     void library.resumeQueue().catch((e) => app.log.error(e));
     if (opts.background !== false) jobs.resume();
     if (opts.background !== false && config.scanIntervalMinutes > 0) {
+      const intervalMs = config.scanIntervalMinutes * 60_000;
       scanner = startPeriodicScan(() => library.scan(), {
-        intervalMs: config.scanIntervalMinutes * 60_000,
+        intervalMs,
         // The first look shortly after startup, so files added while the server was down show up.
-        firstDelayMs: 15_000,
+        firstDelayMs: Math.min(15_000, intervalMs),
         log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
       });
     }
