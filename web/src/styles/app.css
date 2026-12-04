@@ -3650,6 +3650,32 @@ button.toc__row:focus-visible .toc__go {
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* Storage scan (#3) */
+.settings__scan {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.settings__scan .settings__label {
+  margin: 0;
+}
+.settings__scan .btn {
+  justify-self: start;
+}
+.settings__problems {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
 .settings__device {
   display: grid;
   gap: 8px;

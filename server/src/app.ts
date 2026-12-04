@@ -19,6 +19,7 @@ import { BOOK_STEPS } from "./jobSteps.js";
 import { registerPreviewRoutes } from "./previewRoutes.js";
 import { PreviewService, registerPreviewService } from "./previews.js";
 import { registerLabelRoutes } from "./pageLabels.js";
+import { startPeriodicScan, type PeriodicScan } from "./scanner.js";
 
 export async function buildApp(
   config: Config,
@@ -52,15 +53,28 @@ export async function buildApp(
     background: opts.background,
     log: (msg, err) => app.log.warn({ err }, msg),
   });
+  // Periodic scan for files put into storage without an upload (#3); off in tests and with SCAN_INTERVAL_MINUTES=0.
+  let scanner: PeriodicScan | null = null;
   app.addHook("onClose", async () => {
+    const scanning = scanner?.stop();
     await jobs.close();
     await previews.close();
     library.close();
+    await scanning;
     db.close();
   });
   app.addHook("onReady", async () => {
     void library.resumeQueue().catch((e) => app.log.error(e));
     if (opts.background !== false) jobs.resume();
+    if (opts.background !== false && config.scanIntervalMinutes > 0) {
+      const intervalMs = config.scanIntervalMinutes * 60_000;
+      scanner = startPeriodicScan(() => library.scan(), {
+        intervalMs,
+        // The first look shortly after startup, so files added while the server was down show up.
+        firstDelayMs: Math.min(15_000, intervalMs),
+        log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+      });
+    }
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
@@ -88,16 +102,23 @@ export async function buildApp(
   app.post("/api/library/scan", async () => library.scan());
 
   // Upload one or more files. Optional ?shelf=<id> puts them straight onto a shelf.
-  app.post<{ Querystring: { shelf?: string } }>("/api/books", async (req) => {
-    const results = [];
+  // Each file gets its own result. When every file is turned away (an unsupported or DRM-protected
+  // book, #3) the response carries the first one's status (4xx) and message, so a one-file upload fails
+  // plainly instead of looking like a success.
+  app.post<{ Querystring: { shelf?: string } }>("/api/books", async (req, reply) => {
+    const results: ({ file: string; error: string; status: number } | ({ file: string } & Awaited<ReturnType<Library["addBook"]>>))[] = [];
     for await (const part of req.files()) {
       const data = await part.toBuffer();
       try {
         results.push({ file: part.filename, ...(await library.addBook(part.filename, data, req.query.shelf)) });
       } catch (e) {
-        results.push({ file: part.filename, error: (e as Error).message });
+        const status = e instanceof HttpError ? e.statusCode : 500;
+        if (status >= 500) req.log.error({ err: e }, `upload of ${part.filename} failed`);
+        results.push({ file: part.filename, error: (e as Error).message, status });
       }
     }
+    const first = results[0];
+    if (first && "error" in first && results.every((r) => "error" in r)) return reply.status(first.status).send({ error: first.error, results });
     return { results };
   });
 

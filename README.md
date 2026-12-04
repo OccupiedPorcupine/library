@@ -26,7 +26,8 @@ A personal library web app: a home for my books with themed shelves, custom anim
 - Reading progress lights each book from the bottom up; finished books are at full brightness. This dimming can be turned off in display settings (saved per device).
 - Porcelain design in light and dark mode.
 - Storage on a folder (local disk or NAS mount) or any S3-compatible server.
-- Import books already in the storage folder: `POST /api/library/scan`.
+- Books put straight into the storage folder or bucket are imported on their own: shortly after startup and then every `SCAN_INTERVAL_MINUTES` (default 30; `0` turns it off). **Scan storage now** in settings (or `POST /api/library/scan`) runs it straight away. Files already in the library are skipped.
+- Metadata and covers are read from EPUB, PDF, CBZ (ComicInfo.xml), MOBI/AZW3 (EXTH header) and FB2 (title-info and coverpage). DRM-protected books (EPUB with Adobe/Apple/LCP encryption, MOBI/AZW3 with Mobipocket encryption, Kindle KFX) are turned away with a message on upload and listed as skipped by a scan, instead of becoming books that never open.
 
 **Login:** the first visit shows a setup screen to create the single owner account (password hashed with argon2). After that every `/api` route, book files and covers need a session cookie (HttpOnly, SameSite=Lax, 180 days, sliding; Secure over HTTPS). Settings has Log out and Log out everywhere. Failed logins are limited to 5 per 15 minutes per IP (`LOGIN_MAX_FAILURES`, `LOGIN_WINDOW_MINUTES`). Behind a proxy keep `TRUST_PROXY=1` (one proxy hop) so the client IP and HTTPS are detected; use `0` if the app is reachable directly.
 

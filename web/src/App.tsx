@@ -374,7 +374,11 @@ export function App() {
 
   return (
     <div className={`app${data?.ai ? " has-chat" : ""}`}>
-      <TopBar query={query} onQuery={setQuery} onUpload={upload} onNotes={() => setNotesOpen(true)} />
+      <TopBar query={query} onQuery={setQuery} onUpload={upload} onNotes={() => setNotesOpen(true)} onScanned={(added) => {
+          void load();
+          if (added) refreshSoon();
+        }}
+      />
 
       <main className="main">
         <header className="hero">
@@ -553,7 +557,20 @@ function readFromHash(): { id: string; at: string | null } | null {
   return id ? { id, at: p.get("at") } : null;
 }
 
-function TopBar({ query, onQuery, onUpload, onNotes }: { query: string; onQuery: (q: string) => void; onUpload: (f: File[]) => void; onNotes: () => void }) {
+function TopBar({
+  query,
+  onQuery,
+  onUpload,
+  onNotes,
+  onScanned,
+}: {
+  query: string;
+  onQuery: (q: string) => void;
+  onUpload: (f: File[]) => void;
+  onNotes: () => void;
+  /** A storage scan from settings finished, having added this many books. */
+  onScanned: (added: number) => void;
+}) {
   const fileRef = useRef<HTMLInputElement>(null);
   return (
     <header className="topbar">
@@ -577,7 +594,7 @@ function TopBar({ query, onQuery, onUpload, onNotes }: { query: string; onQuery:
           </svg>
         </button>
         <OfflineBadge />
-        <SettingsMenu />
+        <SettingsMenu onScanned={onScanned} />
         <button type="button" className="btn btn--primary btn--add" onClick={() => fileRef.current?.click()} aria-label="Add books">
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
             <path d="M7 2v10M2 7h10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />

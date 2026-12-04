@@ -63,6 +63,8 @@ export const config = {
     maxBytes: Number(env("PREVIEW_CACHE_MB", "2048")) * 1024 * 1024,
   },
   maxUploadBytes: Number(env("MAX_UPLOAD_MB", "1024")) * 1024 * 1024,
+  /** Look for new files in storage this often (#3); 0 turns the periodic scan off. */
+  scanIntervalMinutes: Math.max(0, Number(env("SCAN_INTERVAL_MINUTES", "30"))) || 0,
   storage: {
     driver: env("STORAGE_DRIVER", "local") as "local" | "s3",
     localPath: path.resolve(env("LOCAL_STORAGE_PATH", path.join(dataDir, "books"))),

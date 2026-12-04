@@ -22,6 +22,17 @@ export interface Book {
   tags?: string[];
 }
 
+/** What a storage scan found (#3). */
+export interface ScanResult {
+  imported: number;
+  /** Already in the library (same content). */
+  skipped: number;
+  /** Files that can't be imported (DRM-protected, not the format their name says), with why. */
+  rejected: { file: string; reason: string }[];
+  /** Files that couldn't be read this time. */
+  errors: { file: string; reason: string }[];
+}
+
 export interface TocEntry {
   title: string;
   level: number;
@@ -160,7 +171,7 @@ export const api = {
     const form = new FormData();
     for (const f of files) form.append("file", f, f.name);
     const q = opts.shelfId ? `?shelf=${encodeURIComponent(opts.shelfId)}` : "";
-    type Result = { results: { file: string; error?: string; duplicate?: boolean; book?: Book }[] };
+    type Result = { results: { file: string; error?: string; status?: number; duplicate?: boolean; book?: Book }[] };
     return new Promise<Result>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", `/api/books${q}`);
@@ -174,8 +185,9 @@ export const api = {
         if (xhr.status === 401) notifyUnauthorized("/api/books");
         const body = xhr.response as (Result & { error?: string }) | null;
         if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body);
-        else if (xhr.status === 413) reject(new Error(body?.error ?? "too large to upload (over the size limit)"));
-        else reject(new Error(body?.error ?? `${xhr.status} ${xhr.statusText || "Upload failed"}`));
+        // The status goes with the error: 415/422 mean the file itself can't be imported (#3).
+        else if (xhr.status === 413) reject(Object.assign(new Error(body?.error ?? "too large to upload (over the size limit)"), { status: 413 }));
+        else reject(Object.assign(new Error(body?.error ?? `${xhr.status} ${xhr.statusText || "Upload failed"}`), { status: xhr.status }));
       };
       xhr.onerror = () => reject(new Error("Network error"));
       xhr.send(form);
@@ -301,6 +313,9 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action }),
     }).then((r) => json<{ ok: true; openBookId?: string; shelfId?: string }>(r)),
+
+  /** Imports files put into storage without an upload (#3). The server also does this on a timer. */
+  scanLibrary: () => fetch("/api/library/scan", { method: "POST" }).then((r) => json<ScanResult>(r)),
 
   sortLibrary: () =>
     fetch("/api/library/sort", { method: "POST" }).then((r) => json<{ placed: number; suggestions: ShelfSuggestion[] }>(r)),

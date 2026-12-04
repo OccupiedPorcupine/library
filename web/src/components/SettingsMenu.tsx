@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { api, type ScanResult } from "../lib/api";
 import { autoKeepNote, setKeepReading } from "../lib/autoKeep";
 import { authApi } from "../lib/auth";
 import { deviceUsage, removeAllDownloads, requestPersistence } from "../lib/deviceBooks";
@@ -17,8 +18,64 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const baseName = (key: string) => key.split("/").pop() || key;
+
+/** Looks for books put into the storage folder without an upload (#3); the server also does this on a timer. */
+function StorageScan({ onScanned }: { onScanned?: (imported: number) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ScanResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const scan = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.scanLibrary();
+      setResult(r);
+      onScanned?.(r.imported);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const problems = result ? [...result.rejected, ...result.errors] : [];
+  return (
+    <div className="settings__scan">
+      <p className="settings__label">Library files</p>
+      <span className="switch-row__hint">New files in the storage folder are added automatically from time to time.</span>
+      <button type="button" className="btn" disabled={busy} onClick={() => void scan()}>
+        {busy ? "Scanning…" : "Scan storage now"}
+      </button>
+      {error && <p className="settings__warn">Couldn’t scan: {error}</p>}
+      {result && (
+        <p className="settings__warn" role="status">
+          {[
+            result.imported ? `Added ${plural(result.imported, "book")}` : "No new books",
+            result.skipped && `${result.skipped} already in the library`,
+            result.rejected.length && `${result.rejected.length} can’t be imported`,
+            result.errors.length && `${plural(result.errors.length, "file")} couldn’t be read`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
+      {problems.length > 0 && (
+        <ul className="settings__problems">
+          {problems.slice(0, 5).map((p) => (
+            <li key={p.file} title={p.file}>
+              <strong>{baseName(p.file)}</strong>: {p.reason}
+            </li>
+          ))}
+          {problems.length > 5 && <li>and {problems.length - 5} more</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Display settings: theme and the reading-progress dimming of books. */
-export function SettingsMenu() {
+export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => void } = {}) {
   const [open, setOpen] = useState(false);
   const [theme, setThemeState] = useState<ThemeChoice>(getTheme);
   const [dim, setDim] = useState(getDimByProgress);
@@ -142,6 +199,7 @@ export function SettingsMenu() {
             </button>
           </div>
         )}
+        <StorageScan onScanned={onScanned} />
         <div className="settings__session">
           <button type="button" className="btn" onClick={() => void signOut(false)}>
             Log out
