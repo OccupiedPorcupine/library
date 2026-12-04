@@ -61,11 +61,6 @@ export function readMobiHeader(data: Buffer): MobiHeader {
   };
 }
 
-/** True when the book is DRM-protected (any Mobipocket encryption). */
-export function mobiEncrypted(data: Buffer): boolean {
-  return readMobiHeader(data).encryption !== 0;
-}
-
 /** Windows LCIDs (low byte of the MOBI locale) for the languages most books are in. */
 const LANGS: Record<number, string> = {
   1: "ar", 2: "bg", 3: "ca", 4: "zh", 5: "cs", 6: "da", 7: "de", 8: "el", 9: "en", 10: "es", 11: "fi", 12: "fr",

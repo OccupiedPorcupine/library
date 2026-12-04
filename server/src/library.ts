@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import type { BookRow, Db, ShelfRow, ShelfSuggestionRow } from "./db.js";
+import { importProblem } from "./formats/drm.js";
 import { CONTENT_TYPES, detectFormat, extractMeta, isSupported, titleFromFileName, type TocEntry } from "./formats/index.js";
 import { imageSize, sniffImage } from "./formats/images.js";
 import { repackEpubZip } from "./formats/repack.js";
@@ -169,6 +170,17 @@ export interface LibraryOptions {
   onBookDeleted?: (id: string) => Promise<void> | void;
 }
 
+/** What a storage scan found (#3). */
+export interface ScanResult {
+  imported: number;
+  /** Files whose content is already in the library (duplicates). */
+  skipped: number;
+  /** Files that can't be imported (DRM-protected or not the format their name says), with why. */
+  rejected: { file: string; reason: string }[];
+  /** Files that couldn't be read this time; they are tried again on the next scan. */
+  errors: { file: string; reason: string }[];
+}
+
 /** "Recently added" covers this many days. */
 const RECENT_DAYS = 30;
 
@@ -180,6 +192,15 @@ export class Library {
   private queued = new Set<string>();
   private draining: Promise<void> | null = null;
   private closed = false;
+  /** The scan in progress; a second request joins it instead of starting another. */
+  private scanning: Promise<ScanResult> | null = null;
+  /** Storage keys being uploaded right now, so a scan doesn't import them a second time. */
+  private adding = new Set<string>();
+  /**
+   * Files a scan has already read and not imported, by key: duplicates (with their hash) and files
+   * that can't be imported (with why). They aren't read again unless their size changes.
+   */
+  private scanSeen = new Map<string, { size: number; hash?: string; reason?: string }>();
 
   constructor(
     private db: Db,
@@ -248,14 +269,21 @@ export class Library {
     if (repacked) ({ fileName, data } = repacked);
     const format = detectFormat(fileName, data.subarray(0, 128));
     if (!format) throw new HttpError(415, `Unsupported file type: ${fileName}`);
+    const problem = await importProblem(format, data);
+    if (problem) throw new HttpError(problem.status, problem.message);
     const hash = crypto.createHash("sha256").update(data).digest("hex");
     const existing = this.db.prepare("SELECT * FROM books WHERE file_hash = ?").get(hash) as BookRow | undefined;
     if (existing) return { book: toDto(existing), duplicate: true };
 
     const id = crypto.randomUUID();
     const fileKey = `books/${id}/${safeName(fileName)}`;
-    await this.storage.put(fileKey, data, CONTENT_TYPES[format]);
-    return { book: await this.index(id, fileKey, fileName, data, hash, shelfId), duplicate: false };
+    this.adding.add(fileKey);
+    try {
+      await this.storage.put(fileKey, data, CONTENT_TYPES[format]);
+      return { book: await this.index(id, fileKey, fileName, data, hash, shelfId), duplicate: false };
+    } finally {
+      this.adding.delete(fileKey);
+    }
   }
 
   /** Creates the DB row (and cover) for a file already in storage. */
@@ -285,26 +313,67 @@ export class Library {
     return toDto(this.getBook(id));
   }
 
-  /** Imports supported files that are already in storage (e.g. an existing NAS folder). */
-  async scan(): Promise<{ imported: number; skipped: number }> {
+  /**
+   * Imports supported files that are already in storage (e.g. an existing NAS folder). Runs one at a
+   * time: a scan requested while one is running gets that scan's result.
+   */
+  scan(): Promise<ScanResult> {
+    this.scanning ??= this.runScan().finally(() => (this.scanning = null));
+    return this.scanning;
+  }
+
+  private async runScan(): Promise<ScanResult> {
     const known = new Set(
       (this.db.prepare("SELECT file_key FROM books").all() as { file_key: string }[]).map((r) => r.file_key),
     );
-    let imported = 0;
-    let skipped = 0;
+    const isKnown = this.db.prepare("SELECT 1 FROM books WHERE file_key = ?");
+    const hashKnown = this.db.prepare("SELECT 1 FROM books WHERE file_hash = ?");
+    const result: ScanResult = { imported: 0, skipped: 0, rejected: [], errors: [] };
+    const listed = new Set<string>();
     for await (const obj of this.storage.list("")) {
+      if (this.closed) break;
       if (obj.key.startsWith("covers/") || known.has(obj.key) || !isSupported(obj.key)) continue;
-      const { stream } = await this.storage.get(obj.key);
-      const data = await readAll(stream);
-      const hash = crypto.createHash("sha256").update(data).digest("hex");
-      if (this.db.prepare("SELECT 1 FROM books WHERE file_hash = ?").get(hash)) {
-        skipped++;
-        continue;
+      listed.add(obj.key);
+      // Being uploaded right now, or added since the scan started.
+      if (this.adding.has(obj.key) || isKnown.get(obj.key)) continue;
+      const seen = this.scanSeen.get(obj.key);
+      if (seen?.size === obj.size) {
+        if (seen.reason) {
+          result.rejected.push({ file: obj.key, reason: seen.reason });
+          continue;
+        }
+        if (seen.hash && hashKnown.get(seen.hash)) {
+          result.skipped++;
+          continue;
+        }
       }
-      await this.index(crypto.randomUUID(), obj.key, obj.key, data, hash);
-      imported++;
+      try {
+        const data = await readAll((await this.storage.get(obj.key)).stream);
+        // Still being copied in: leave it for the next scan.
+        if (data.length !== obj.size) continue;
+        const hash = crypto.createHash("sha256").update(data).digest("hex");
+        if (hashKnown.get(hash)) {
+          this.scanSeen.set(obj.key, { size: obj.size, hash });
+          result.skipped++;
+          continue;
+        }
+        const format = detectFormat(obj.key, data.subarray(0, 128));
+        const problem = format ? await importProblem(format, data) : { message: "Unsupported file type" };
+        if (problem) {
+          this.scanSeen.set(obj.key, { size: obj.size, reason: problem.message });
+          result.rejected.push({ file: obj.key, reason: problem.message });
+          continue;
+        }
+        await this.index(crypto.randomUUID(), obj.key, obj.key, data, hash);
+        this.scanSeen.delete(obj.key);
+        result.imported++;
+      } catch (e) {
+        result.errors.push({ file: obj.key, reason: (e as Error).message });
+      }
     }
-    return { imported, skipped };
+    // Forget files that are gone from storage.
+    for (const key of this.scanSeen.keys()) if (!listed.has(key)) this.scanSeen.delete(key);
+    return result;
   }
 
   // ---------- metadata ----------

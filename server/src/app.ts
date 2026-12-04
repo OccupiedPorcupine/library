@@ -88,16 +88,23 @@ export async function buildApp(
   app.post("/api/library/scan", async () => library.scan());
 
   // Upload one or more files. Optional ?shelf=<id> puts them straight onto a shelf.
-  app.post<{ Querystring: { shelf?: string } }>("/api/books", async (req) => {
-    const results = [];
+  // Each file gets its own result. When every file is turned away (an unsupported or DRM-protected
+  // book, #3) the response carries the first one's status (4xx) and message, so a one-file upload fails
+  // plainly instead of looking like a success.
+  app.post<{ Querystring: { shelf?: string } }>("/api/books", async (req, reply) => {
+    const results: ({ file: string; error: string; status: number } | ({ file: string } & Awaited<ReturnType<Library["addBook"]>>))[] = [];
     for await (const part of req.files()) {
       const data = await part.toBuffer();
       try {
         results.push({ file: part.filename, ...(await library.addBook(part.filename, data, req.query.shelf)) });
       } catch (e) {
-        results.push({ file: part.filename, error: (e as Error).message });
+        const status = e instanceof HttpError ? e.statusCode : 500;
+        if (status >= 500) req.log.error({ err: e }, `upload of ${part.filename} failed`);
+        results.push({ file: part.filename, error: (e as Error).message, status });
       }
     }
+    const first = results[0];
+    if (first && "error" in first && results.every((r) => "error" in r)) return reply.status(first.status).send({ error: first.error, results });
     return { results };
   });
 
