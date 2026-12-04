@@ -30,7 +30,7 @@ function label(it: UploadItem) {
     case "cancelled":
       return "Cancelled";
     case "failed":
-      return "Failed";
+      return it.rejected ? "Can’t import" : "Failed";
   }
 }
 const frac = (it: UploadItem) => (it.status === "queued" ? 0 : it.status === "processing" || it.status === "added" || it.status === "duplicate" ? 1 : Math.min(1, it.loaded / (it.total || 1)));
@@ -45,14 +45,15 @@ export default function UploadPanel({ minimised, onMinimise, onClose, shelves, o
   const done = items.filter((i) => !isActive(i.status));
   const added = items.filter((i) => i.status === "added");
   const dup = items.filter((i) => i.status === "duplicate").length;
-  const failed = items.filter((i) => i.status === "failed").length;
+  const failed = items.filter((i) => i.status === "failed" && !i.rejected).length;
+  const rejected = items.filter((i) => i.status === "failed" && i.rejected).length;
   const finished = items.length > 0 && active.length === 0;
   const total = items.reduce((n, i) => n + i.total, 0);
   const sent = items.reduce((n, i) => n + (isActive(i.status) ? Math.min(i.loaded, i.total) : i.status === "added" || i.status === "duplicate" ? i.total : 0), 0);
   const running = items.filter((i) => i.status === "uploading" || i.status === "processing").length;
 
   const summary = finished
-    ? [added.length && `${added.length} added`, dup && `${dup} already in library`, failed && `${failed} failed`].filter(Boolean).join(", ") || "Nothing uploaded"
+    ? [added.length && `${added.length} added`, dup && `${dup} already in library`, rejected && `${rejected} can’t be imported`, failed && `${failed} failed`].filter(Boolean).join(", ") || "Nothing uploaded"
     : `Uploading ${done.length + Math.max(running, 1)} of ${items.length} · ${mb(sent)} of ${mb(total)}`;
   const overall = total ? sent / total : 0;
 
@@ -147,7 +148,7 @@ export default function UploadPanel({ minimised, onMinimise, onClose, shelves, o
                 Cancel
               </button>
             )}
-            {(it.status === "failed" || it.status === "cancelled") && (
+            {((it.status === "failed" && !it.rejected) || it.status === "cancelled") && (
               <button type="button" className="btn urow__btn" onClick={() => uploads.retry(it.id)} aria-label={`Retry ${it.file.name}`}>
                 Retry
               </button>

@@ -17,12 +17,16 @@ export interface UploadItem {
   /** Bytes in the request (the file plus a little multipart framing). */
   total: number;
   error?: string;
+  /** The server turned the file itself away (unsupported or DRM-protected, #3): trying again won't help. */
+  rejected?: boolean;
   bookId?: string;
   /** The book's title once the server has read it. */
   title?: string;
 }
 
 const CONCURRENCY = 3;
+/** 415 (not a supported book) and 422 (DRM-protected) are about the file, not the connection. */
+const isRejection = (status: number | undefined) => status === 415 || status === 422;
 export const isActive = (s: UploadStatus) => s === "queued" || s === "uploading" || s === "processing";
 
 let nextId = 1;
@@ -55,14 +59,14 @@ async function run(id: number) {
     });
     const r = results[0];
     if (!r) patch(id, { status: "failed", error: "The server sent no result" });
-    else if (r.error) patch(id, { status: "failed", error: r.error });
+    else if (r.error) patch(id, { status: "failed", error: r.error, rejected: isRejection(r.status) });
     else {
       if (!r.duplicate) addedSinceIdle++;
       patch(id, { status: r.duplicate ? "duplicate" : "added", loaded: it.total, bookId: r.book?.id, title: r.book?.title });
     }
   } catch (e) {
     if (ctl.signal.aborted) patch(id, { status: "cancelled" });
-    else patch(id, { status: "failed", error: (e as Error).message });
+    else patch(id, { status: "failed", error: (e as Error).message, rejected: isRejection((e as { status?: number }).status) });
   } finally {
     controllers.delete(id);
     pump();
@@ -120,7 +124,7 @@ export const uploads = {
   },
   /** Tries a failed or cancelled file again, on its own. */
   retry(id: number) {
-    patch(id, { status: "queued", loaded: 0, error: undefined });
+    patch(id, { status: "queued", loaded: 0, error: undefined, rejected: undefined });
     pump();
   },
   /** Empties the list (only finished files; running ones stay). */
