@@ -2,6 +2,7 @@ import path from "node:path";
 import type { Format } from "../db.js";
 import { extractEpub } from "./epub.js";
 import { extractCbz } from "./cbz.js";
+import { extractMobi } from "./mobi.js";
 import { extractPdf } from "./pdf.js";
 
 /** One table-of-contents line. `href` is used by reflowable formats, `page` (1-based) by fixed-layout ones. */
@@ -88,6 +89,9 @@ export async function extractMeta(format: Format, data: Buffer): Promise<Extract
         return await extractCbz(data);
       case "pdf":
         return await extractPdf(data);
+      case "mobi":
+      case "azw3":
+        return await extractMobi(data);
       case "txt":
       case "md":
         return { sampleText: data.subarray(0, 8000).toString("utf8") };
