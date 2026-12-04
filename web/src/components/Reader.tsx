@@ -680,6 +680,8 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
 
   return (
     <div className="reader" ref={rootRef} data-reader-theme={theme} role="dialog" aria-modal="true" aria-label={book ? `Reading ${book.title}` : "Reader"}>
+      {/* Same solid strip as the library, in the toolbar's colour, so iOS doesn't blur over the toolbar (#95). */}
+      <div className="edge-top edge-top--reader" aria-hidden="true" />
       <header className="reader__bar">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to book details">
           <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden>

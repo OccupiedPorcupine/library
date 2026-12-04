@@ -125,8 +125,28 @@ input {
   padding-top: env(safe-area-inset-top);
   padding-left: max(clamp(16px, 4vw, 48px), env(safe-area-inset-left));
   padding-right: max(clamp(16px, 4vw, 48px), env(safe-area-inset-right));
-  background: color-mix(in srgb, var(--wall-top) 92%, transparent);
+  /* Opaque: iOS 26 only fills the status-bar strip with a solid colour from an opaque bar at the top (#95). */
+  background: var(--wall-top);
   border-bottom: 1px solid var(--hairline);
+}
+/*
+ * iOS 26 draws a soft blur under the status bar unless a fixed element with a solid background touches the
+ * top edge, which it then extends instead (#95). The library's sticky bar is not enough on its own, and the
+ * reader's full-screen layer has a gradient, so each gets a real fixed strip as tall as the status bar.
+ * Zero tall where there is no status bar (desktop, Safari tab). Must be a real element: iOS skips ::before.
+ */
+.edge-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top);
+  background: var(--wall-top);
+  pointer-events: none;
+}
+.edge-top--reader {
+  z-index: 5;
+  background: var(--surface-raised);
 }
 .brand {
   display: flex;
