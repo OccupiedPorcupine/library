@@ -57,7 +57,14 @@ test("periodic scan: quiet when nothing changes; each rejected file and each new
   };
   const { lines, log } = recorder();
   const s = startPeriodicScan(scan, { intervalMs: 1, firstDelayMs: 0, log });
-  await done.promise;
+  // The scanner's timer is unref'd (it must not keep the server alive), so hold the event loop open
+  // while waiting; otherwise Node can decide nothing is pending and cancel the test.
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    await done.promise;
+  } finally {
+    clearInterval(keepAlive);
+  }
   await s.stop();
   assert.deepEqual(lines, [
     "info scan: imported 2 new books",
