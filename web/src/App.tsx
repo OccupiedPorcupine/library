@@ -29,6 +29,7 @@ import { api, type Book, type LibraryOverview } from "./lib/api";
 import { SelectionBar } from "./components/SelectionBar";
 import { type BookDrop, VIRTUAL } from "./lib/bookDrag";
 import { markOpenOrigin } from "./lib/openTransition";
+import { startPrefsSync } from "./lib/prefs";
 
 const UNSHELVED = "unshelved";
 const SEARCH = `${VIRTUAL}search`;
@@ -177,6 +178,8 @@ export function App() {
 
   // Changes made offline are sent now and whenever the connection returns (#13).
   useEffect(() => void import("./lib/outbox").then((o) => o.startOutbox()), []);
+  // Theme and dimming follow the account (#19): pulled now and whenever the app comes back into view.
+  useEffect(() => startPrefsSync(), []);
 
   // Books kept on this device (#13): load what is there, and pick up downloads that were cut off.
   useEffect(() => {

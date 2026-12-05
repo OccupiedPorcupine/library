@@ -7,8 +7,8 @@ import { deviceSupported } from "../lib/deviceFiles";
 import { setAutoPrefs } from "../lib/devicePrefs";
 import { useAutoPrefs } from "../lib/devicePrefs";
 import { useDevice } from "../lib/useDevice";
-import { getDimByProgress, setDimByProgress } from "../lib/settings";
-import { getTheme, setTheme, type ThemeChoice } from "../lib/theme";
+import { setPref, usePrefs } from "../lib/prefs";
+import type { ThemeChoice } from "../lib/theme";
 
 const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(0, Math.round(n / 1e3))} KB`);
 
@@ -77,8 +77,7 @@ function StorageScan({ onScanned }: { onScanned?: (imported: number) => void }) 
 /** Display settings: theme and the reading-progress dimming of books. */
 export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => void } = {}) {
   const [open, setOpen] = useState(false);
-  const [theme, setThemeState] = useState<ThemeChoice>(getTheme);
-  const [dim, setDim] = useState(getDimByProgress);
+  const { theme, dimByProgress: dim } = usePrefs();
   const ref = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const prefs = useAutoPrefs();
@@ -136,7 +135,7 @@ export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => 
               role="radio"
               aria-checked={theme === t.value}
               className={theme === t.value ? "is-on" : undefined}
-              onClick={() => (setTheme(t.value), setThemeState(t.value))}
+              onClick={() => setPref("theme", t.value)}
             >
               {t.label}
             </button>
@@ -152,7 +151,7 @@ export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => 
             role="switch"
             className="switch"
             checked={dim}
-            onChange={(e) => (setDimByProgress(e.target.checked), setDim(e.target.checked))}
+            onChange={(e) => setPref("dimByProgress", e.target.checked)}
           />
         </label>
         {deviceSupported() && (
