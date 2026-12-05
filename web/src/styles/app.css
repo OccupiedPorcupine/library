@@ -1022,7 +1022,8 @@ input {
 }
 .segmented {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   padding: 3px;
   border-radius: var(--radius-pill);
   background: var(--surface-inset);
@@ -2004,7 +2005,8 @@ button.toc__row:focus-visible .toc__go {
   border-color: transparent;
 }
 
-/* Shelf editor */
+/* Shelf editor, and every centred dialog (components/ui/Dialog) */
+.dialog,
 .editor {
   position: absolute;
   left: 50%;
