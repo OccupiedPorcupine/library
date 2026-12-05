@@ -130,17 +130,17 @@ input {
   border-bottom: 1px solid var(--hairline);
 }
 /*
- * iOS 26 draws a soft blur under the status bar unless a fixed element with a solid background touches the
- * top edge, which it then extends instead (#95). The library's sticky bar is not enough on its own, and the
- * reader's full-screen layer has a gradient, so each gets a real fixed strip as tall as the status bar.
- * Zero tall where there is no status bar (desktop, Safari tab). Must be a real element: iOS skips ::before.
+ * iOS colours its status bar (installed app) and top bar (Safari) from the topmost opaque fixed or sticky
+ * element touching the top edge (#95). The reader's own layer has a gradient and its toolbar isn't fixed, so
+ * each screen gets a real fixed strip in its bar's colour, sitting over the bar's top padding where it can't be
+ * seen. It must be a real element (iOS skips ::before) and a few pixels tall at least (iOS ignores slivers).
  */
 .edge-top {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: env(safe-area-inset-top);
+  height: max(8px, env(safe-area-inset-top));
   background: var(--wall-top);
   pointer-events: none;
 }

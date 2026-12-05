@@ -11,7 +11,9 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- No apple-mobile-web-app-status-bar-style: since iOS 26.1, black-translucent makes iOS blur the top of the
+         installed app and nothing on the page can stop it (#95). Without it the status bar takes the colour of the
+         opaque bar at the top edge (.topbar, or .edge-top in the reader). Changing this needs a re-added Home Screen icon. -->
     <meta name="apple-mobile-web-app-title" content="Library" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='6' width='5' height='20' rx='1' fill='%231f3354'/><rect x='12' y='4' width='5' height='22' rx='1' fill='%237a2630'/><rect x='19' y='7' width='8' height='19' rx='1' fill='%23234a37' transform='rotate(-8 23 16)'/></svg>" />
     <script>
