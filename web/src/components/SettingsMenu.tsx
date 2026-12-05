@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type ScanResult } from "../lib/api";
 import { autoKeepNote, setKeepReading } from "../lib/autoKeep";
 import { authApi } from "../lib/auth";
@@ -9,6 +9,7 @@ import { useAutoPrefs } from "../lib/devicePrefs";
 import { useDevice } from "../lib/useDevice";
 import { setPref, usePrefs } from "../lib/prefs";
 import type { ThemeChoice } from "../lib/theme";
+import { Button, IconButton, Segmented, Toggle, usePopover } from "./ui";
 
 const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(0, Math.round(n / 1e3))} KB`);
 
@@ -44,9 +45,9 @@ function StorageScan({ onScanned }: { onScanned?: (imported: number) => void }) 
     <div className="settings__scan">
       <p className="settings__label">Library files</p>
       <span className="switch-row__hint">New files in the storage folder are added automatically from time to time.</span>
-      <button type="button" className="btn" disabled={busy} onClick={() => void scan()}>
+      <Button disabled={busy} onClick={() => void scan()}>
         {busy ? "Scanning…" : "Scan storage now"}
-      </button>
+      </Button>
       {error && <p className="settings__warn">Couldn’t scan: {error}</p>}
       {result && (
         <p className="settings__warn" role="status">
@@ -76,10 +77,8 @@ function StorageScan({ onScanned }: { onScanned?: (imported: number) => void }) 
 
 /** Display settings: theme and the reading-progress dimming of books. */
 export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => void } = {}) {
-  const [open, setOpen] = useState(false);
+  const { open, rootRef, triggerProps, panelProps } = usePopover();
   const { theme, dimByProgress: dim } = usePrefs();
-  const ref = useRef<HTMLDivElement>(null);
-  const panelId = useId();
   const prefs = useAutoPrefs();
   const device = useDevice();
   const [usage, setUsage] = useState<Awaited<ReturnType<typeof deviceUsage>> | null>(null);
@@ -87,18 +86,6 @@ export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => 
   useEffect(() => {
     if (open && deviceSupported()) void deviceUsage().then(setUsage);
   }, [open, device.kept]);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => ref.current?.contains(e.target as Node) || setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [open]);
 
   const signOut = async (everywhere: boolean) => {
     if (everywhere && !confirm("Sign out of every device, including this one?")) return;
@@ -110,60 +97,32 @@ export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => 
   };
 
   return (
-    <div className="settings" ref={ref}>
-      <button
-        type="button"
-        className="icon-btn"
-        aria-label="Display settings"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((o) => !o)}
-      >
+    <div className="settings" ref={rootRef}>
+      <IconButton label="Display settings" {...triggerProps}>
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden>
           <path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           <circle cx="10.5" cy="4.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
           <circle cx="5.5" cy="11.5" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
         </svg>
-      </button>
-      <div className={`settings__panel${open ? " is-open" : ""}`} id={panelId} role="dialog" aria-label="Display settings" hidden={!open}>
+      </IconButton>
+      <div className={`settings__panel${open ? " is-open" : ""}`} role="dialog" aria-label="Display settings" {...panelProps}>
         <p className="settings__label">Appearance</p>
-        <div className="segmented" role="radiogroup" aria-label="Theme">
-          {THEMES.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              role="radio"
-              aria-checked={theme === t.value}
-              className={theme === t.value ? "is-on" : undefined}
-              onClick={() => setPref("theme", t.value)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <label className="switch-row">
-          <span>
-            <span className="switch-row__title">Dim by reading progress</span>
-            <span className="switch-row__hint">Unread books start dim and light up as you read.</span>
-          </span>
-          <input
-            type="checkbox"
-            role="switch"
-            className="switch"
-            checked={dim}
-            onChange={(e) => setPref("dimByProgress", e.target.checked)}
-          />
-        </label>
+        <Segmented label="Theme" options={THEMES} value={theme} onChange={(t) => setPref("theme", t)} />
+        <Toggle
+          label="Dim by reading progress"
+          hint="Unread books start dim and light up as you read."
+          checked={dim}
+          onChange={(on) => setPref("dimByProgress", on)}
+        />
         {deviceSupported() && (
           <div className="settings__device">
             <p className="settings__label">On this device</p>
-            <label className="switch-row">
-              <span>
-                <span className="switch-row__title">Keep the books I’m reading downloaded</span>
-                <span className="switch-row__hint">The Continue reading row stays readable offline. Shelves can be kept too, in Edit shelves.</span>
-              </span>
-              <input type="checkbox" role="switch" className="switch" checked={prefs.keepReading} onChange={(e) => setKeepReading(e.target.checked)} />
-            </label>
+            <Toggle
+              label="Keep the books I’m reading downloaded"
+              hint="The Continue reading row stays readable offline. Shelves can be kept too, in Edit shelves."
+              checked={prefs.keepReading}
+              onChange={setKeepReading}
+            />
             <span>
               {usage ? (
                 <>
@@ -183,9 +142,7 @@ export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => 
                 </button>
               </p>
             )}
-            <button
-              type="button"
-              className="btn"
+            <Button
               disabled={!usage?.books}
               onClick={async () => {
                 if (!confirm("Remove every downloaded book from this device? Your library on the server is not touched. Automatic downloading is turned off.")) return;
@@ -195,17 +152,13 @@ export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => 
               }}
             >
               Remove all downloads
-            </button>
+            </Button>
           </div>
         )}
         <StorageScan onScanned={onScanned} />
         <div className="settings__session">
-          <button type="button" className="btn" onClick={() => void signOut(false)}>
-            Log out
-          </button>
-          <button type="button" className="btn" onClick={() => void signOut(true)}>
-            Log out everywhere
-          </button>
+          <Button onClick={() => void signOut(false)}>Log out</Button>
+          <Button onClick={() => void signOut(true)}>Log out everywhere</Button>
         </div>
       </div>
     </div>
