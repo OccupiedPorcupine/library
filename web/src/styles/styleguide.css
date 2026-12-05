@@ -216,9 +216,11 @@
   padding-top: 0;
   border-top: 0;
 }
-.sg__toast {
+/* A still copy of the toast, in the flow of the page instead of fixed at the bottom. */
+.toast.sg__toast {
   position: static;
   transform: none;
+  transition: none;
   width: max-content;
   max-width: 100%;
 }
