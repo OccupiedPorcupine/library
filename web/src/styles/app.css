@@ -390,6 +390,7 @@ input {
   display: flex;
   align-items: center;
   gap: 14px;
+  align-self: center;
 }
 .shelf__all {
   display: inline-flex;
@@ -955,6 +956,8 @@ input {
   }
   .shelf__actions {
     gap: 10px;
+    /* Titles often wrap on phones: line View all up with the first line. */
+    align-self: baseline;
   }
   .shelf__all {
     padding-left: 10px;
