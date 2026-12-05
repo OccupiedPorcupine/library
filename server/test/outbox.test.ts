@@ -65,3 +65,12 @@ test("ids with queued changes", () => {
   const q = run([create("n1", 1), { kind: "ann-delete", bookId: "b", id: "old", at: T(2) }, prog("b", 0.1, 3)]);
   assert.deepEqual([...pendingAnnotationIds(q)].sort(), ["n1", "old"]);
 });
+
+test("display settings fold to the latest value per setting (#19)", () => {
+  const q = run([
+    { kind: "pref", key: "theme", value: "dark", at: T(1) },
+    { kind: "pref", key: "dimByProgress", value: false, at: T(2) },
+    { kind: "pref", key: "theme", value: "light", at: T(3) },
+  ]);
+  assert.deepEqual(q.map((o) => o.kind === "pref" && [o.key, o.value]), [["dimByProgress", false], ["theme", "light"]]);
+});

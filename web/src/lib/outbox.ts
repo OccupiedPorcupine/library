@@ -1,6 +1,6 @@
 /**
  * The offline outbox (#13): changes made while offline (reading position, highlights, notes, bookmarks,
- * shelf changes) are written to IndexedDB first, then sent in order. Online it empties at once; offline
+ * shelf changes, display settings) are written to IndexedDB first, then sent in order. Online it empties at once; offline
  * it waits and is sent when the connection returns. The rules are in outboxRules.ts.
  *
  * Reading position follows #7: the server keeps the newest by the time the device gives (capped at
@@ -70,6 +70,8 @@ function request(op: Queued): Promise<Response> {
       return fetch(`/api/annotations/${op.id}?at=${encodeURIComponent(op.at)}`, { method: "DELETE" });
     case "shelves":
       return json("PUT", `/api/books/${op.bookId}/shelves`, { shelfIds: op.shelfIds });
+    case "pref":
+      return json("PUT", "/api/prefs", { prefs: { [op.key]: op.value }, at: op.at });
   }
 }
 
