@@ -4,6 +4,11 @@
  * Tokens only.
  */
 
+/* A part of the page in its own theme (tokens.css): text colour is inherited as a value, so set it again. */
+[data-theme-scope] {
+  color: var(--ink);
+}
+
 /* ---------- Button sizes and states ---------- */
 
 .btn--s {
