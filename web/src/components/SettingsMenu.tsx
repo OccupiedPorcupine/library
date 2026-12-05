@@ -77,7 +77,7 @@ function StorageScan({ onScanned }: { onScanned?: (imported: number) => void }) 
 
 /** Display settings: theme and the reading-progress dimming of books. */
 export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => void } = {}) {
-  const { open, rootRef, triggerProps, panelProps } = usePopover();
+  const { open, close, rootRef, triggerProps, panelProps } = usePopover();
   const { theme, dimByProgress: dim } = usePrefs();
   const prefs = useAutoPrefs();
   const device = useDevice();
@@ -160,6 +160,9 @@ export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => 
           <Button onClick={() => void signOut(false)}>Log out</Button>
           <Button onClick={() => void signOut(true)}>Log out everywhere</Button>
         </div>
+        <a className="settings__styleguide" href="#styleguide" onClick={() => close(false)}>
+          Styleguide
+        </a>
       </div>
     </div>
   );

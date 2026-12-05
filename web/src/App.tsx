@@ -11,6 +11,7 @@ import type { NoteHit, TextHit } from "./lib/api";
 const NotesPanel = lazy(() => import("./components/NotesPanel"));
 const UploadPanel = lazy(() => import("./components/UploadPanel"));
 const ShelfPage = lazy(() => import("./components/ShelfPage"));
+const Styleguide = lazy(() => import("./components/Styleguide"));
 const STATUSES = [
   ["unread", "Unread"],
   ["reading", "Reading"],
@@ -83,10 +84,12 @@ export function App() {
   const [reading, setReading] = useState(readFromHash);
   // One shelf on its own page (#shelf=<id>, from "View all"); panels and the reader open on top of it.
   const [shelfPage, setShelfPage] = useState<string | null>(shelfFromHash);
+  // The styleguide (#19) at #styleguide, linked from Settings.
+  const [styleguide, setStyleguide] = useState(styleguideFromHash);
 
   // The open book lives in the URL (#book=<id>), so Back closes the panel and links can be shared.
   useEffect(() => {
-    const sync = () => (setDetailId(bookFromHash()), setReading(readFromHash()), setShelfPage(shelfFromHash()));
+    const sync = () => (setDetailId(bookFromHash()), setReading(readFromHash()), setShelfPage(shelfFromHash()), setStyleguide(styleguideFromHash()));
     addEventListener("popstate", sync);
     addEventListener("hashchange", sync);
     return () => (removeEventListener("popstate", sync), removeEventListener("hashchange", sync));
@@ -135,6 +138,13 @@ export function App() {
     history.replaceState(null, "", location.pathname + location.search);
     setShelfPage(null);
   }, []);
+  const closeStyleguide = useCallback(() => {
+    history.replaceState(null, "", location.pathname + location.search);
+    setStyleguide(false);
+  }, []);
+  useLayoutEffect(() => {
+    if (styleguide) scrollTo(0, 0);
+  }, [styleguide]);
   const shownPage = useRef(shelfPage);
   useLayoutEffect(() => {
     if (shownPage.current === shelfPage) return;
@@ -444,8 +454,13 @@ export function App() {
       />
 
       <main className="main">
-        {shelfPage && error && <p className="notice">Couldn’t load the library: {error}</p>}
-        {shelfPage && data && (
+        {styleguide && (
+          <Suspense fallback={null}>
+            <Styleguide onClose={closeStyleguide} />
+          </Suspense>
+        )}
+        {!styleguide && shelfPage && error && <p className="notice">Couldn’t load the library: {error}</p>}
+        {!styleguide && shelfPage && data && (
           <Suspense fallback={null}>
             <ShelfPage
               shelf={pageShelf}
@@ -463,7 +478,7 @@ export function App() {
             />
           </Suspense>
         )}
-        {!shelfPage && (
+        {!styleguide && !shelfPage && (
           <>
             <header className="hero">
               <p className="hero__eyebrow">
@@ -626,6 +641,7 @@ function pageHash(params: Record<string, string>): string {
   const h = q.toString();
   return h ? `#${h}` : location.pathname + location.search;
 }
+const styleguideFromHash = () => hashParams().has("styleguide");
 function bookFromHash(): string | null {
   return hashParams().get("book");
 }

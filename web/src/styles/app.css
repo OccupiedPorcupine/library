@@ -3005,6 +3005,19 @@ button.toc__row:focus-visible .toc__go {
   justify-content: center;
   width: 100%;
 }
+/* A quiet way in to the styleguide (#19). */
+.settings__styleguide {
+  display: block;
+  width: max-content;
+  margin: 12px auto 0;
+  font-size: 12px;
+  color: var(--ink-faint);
+  text-decoration: none;
+}
+.settings__styleguide:hover {
+  color: var(--ink-soft);
+  text-decoration: underline;
+}
 
 /* ---------- Tags, selection mode (#10) ---------- */
 
