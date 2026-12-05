@@ -31,6 +31,7 @@ import { type BookDrop, VIRTUAL } from "./lib/bookDrag";
 import { markOpenOrigin } from "./lib/openTransition";
 
 const UNSHELVED = "unshelved";
+const SEARCH = `${VIRTUAL}search`;
 /** Binding colours for books that are still uploading (the server picks the real one). */
 const PENDING_SPINES = ["#2f4b6e", "#7a2e35", "#2f5a46", "#5b4a7a", "#8a6a3a", "#3a3d44"];
 
@@ -378,7 +379,7 @@ export function App() {
       // Ranked results: one shelf in relevance order.
       const byId = new Map(booksById);
       const ranked = answer.books.map((b) => byId.get(b.id)).filter((b): b is Book => !!b);
-      const best = { id: `${VIRTUAL}search`, name: "Best matches", position: -1, books: ranked, total: ranked.length };
+      const best = { id: SEARCH, name: "Best matches", position: -1, books: ranked, total: ranked.length };
       return { shelves: ranked.length ? [best] : [], everyShelf: [best] };
     }
     // "Currently reading" and "Recently added" come first; they are computed, so only shown when not empty or filtering.
@@ -521,7 +522,8 @@ export function App() {
                       selected={selected}
                       onToggle={toggleSelected}
                       onRead={readBook}
-                      onViewAll={() => openShelf(s.id)}
+                      // Search results are already a list of their own; every other shelf can open on its page.
+                      onViewAll={s.id === SEARCH ? undefined : () => openShelf(s.id)}
                       viewAllHref={shelfHref(s.id)}
                     />
                   ))}
