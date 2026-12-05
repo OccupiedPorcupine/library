@@ -1,0 +1,224 @@
+/* The styleguide page (#19). Loaded with its chunk, never with the shelf page. Tokens only. */
+
+.sg {
+  padding: var(--space-5) 0 var(--space-8);
+}
+.sg__head {
+  max-width: 720px;
+  margin: 0 auto var(--space-6);
+  text-align: center;
+}
+.sg__title {
+  margin: var(--space-3) 0 var(--space-2);
+  font-family: var(--font-serif);
+  font-size: var(--text-display);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+.sg__intro {
+  margin: 0;
+  color: var(--ink-soft);
+}
+.sg code {
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.sg__panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+@media (max-width: 960px) {
+  .sg__panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.sg__pane {
+  padding: var(--space-5);
+  border-radius: var(--radius-l);
+  border: 1px solid var(--hairline);
+  background: var(--skylight), linear-gradient(to bottom, var(--wall-top), var(--wall) 55%);
+  box-shadow: var(--shadow-2);
+  min-width: 0;
+}
+.sg__pane-title {
+  margin: 0 0 var(--space-4);
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-weight: 500;
+}
+
+.sg__section {
+  padding: var(--space-5) 0;
+  border-top: 1px solid var(--hairline);
+}
+.sg__section > * + * {
+  margin-top: var(--space-3);
+}
+.sg__h {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.sg__label {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-m);
+  font-weight: 550;
+}
+.sg__note {
+  margin: 0;
+  font-size: var(--text-m);
+  color: var(--ink-soft);
+}
+.sg__use {
+  display: block;
+  font-size: var(--text-s);
+  color: var(--ink-soft);
+}
+.sg__value {
+  display: block;
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink-faint);
+  overflow-wrap: anywhere;
+}
+.sg__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Colour */
+.sg__group + .sg__group {
+  margin-top: var(--space-4);
+}
+.sg__swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sg__swatch {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.sg__chip {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--highlight-top);
+}
+
+/* Elevation */
+.sg__elev {
+  align-items: stretch;
+}
+.sg__card {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 140px;
+  padding: var(--space-4);
+  border-radius: var(--radius-m);
+  border: 1px solid var(--hairline);
+  background: var(--surface-raised);
+}
+.sg__ledge {
+  display: flex;
+  align-items: flex-end;
+  height: 80px;
+  padding: 0 var(--space-4);
+  background: var(--spotlight);
+}
+
+/* Radius and spacing */
+.sg__radius {
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  width: 112px;
+  height: 72px;
+  padding: var(--space-2);
+  text-align: center;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-1), var(--highlight-top);
+}
+.sg__spaces,
+.sg__type {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sg__spaces li {
+  display: grid;
+  grid-template-columns: 90px auto 1fr;
+  align-items: center;
+  gap: var(--space-3);
+}
+.sg__bar {
+  height: 12px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.sg__type li {
+  display: grid;
+  gap: 2px;
+}
+.sg__sample {
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+/* Motion */
+.sg__track {
+  position: relative;
+  width: 120px;
+  height: 14px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline);
+}
+.sg__dot {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+  transition-property: transform;
+  transition-timing-function: var(--ease);
+}
+.sg__dot.is-moved {
+  transform: translateX(106px);
+}
+
+/* Components */
+.sg__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+.sg__section .switch-row:first-of-type {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.sg__toast {
+  position: static;
+  transform: none;
+  width: max-content;
+  max-width: 100%;
+}
