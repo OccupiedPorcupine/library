@@ -1385,6 +1385,10 @@ input {
   padding: 0;
   list-style: none;
 }
+/* A chip inside a list item sits flush, with no line-box gap under it. */
+.pills > li {
+  display: flex;
+}
 .pill {
   padding: 5px 11px;
   border-radius: var(--radius-pill);

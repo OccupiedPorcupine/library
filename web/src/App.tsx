@@ -30,6 +30,7 @@ import { SelectionBar } from "./components/SelectionBar";
 import { type BookDrop, VIRTUAL } from "./lib/bookDrag";
 import { markOpenOrigin } from "./lib/openTransition";
 import { startPrefsSync } from "./lib/prefs";
+import { Chip, Toast } from "./components/ui";
 
 const UNSHELVED = "unshelved";
 const SEARCH = `${VIRTUAL}search`;
@@ -414,16 +415,16 @@ export function App() {
     <div className="filters" role="group" aria-label="Filter books">
       <div className="pills" role="group" aria-label="Format">
         {formats.map((f) => (
-          <button key={f} type="button" className={`pill pill--toggle${format === f ? " is-on" : ""}`} aria-pressed={format === f} onClick={() => setFormat(format === f ? "" : f)}>
+          <Chip key={f} selected={format === f} onToggle={() => setFormat(format === f ? "" : f)}>
             {f.toUpperCase()}
-          </button>
+          </Chip>
         ))}
       </div>
       <div className="pills" role="group" aria-label="Reading status">
         {STATUSES.map(([v, label]) => (
-          <button key={v} type="button" className={`pill pill--toggle${status === v ? " is-on" : ""}`} aria-pressed={status === v} onClick={() => setStatus(status === v ? "" : v)}>
+          <Chip key={v} selected={status === v} onToggle={() => setStatus(status === v ? "" : v)}>
             {label}
-          </button>
+          </Chip>
         ))}
       </div>
     </div>
@@ -608,14 +609,7 @@ export function App() {
           <div className="dropzone__card">Drop to add to your library, or onto a shelf to put it there</div>
         </div>
       )}
-      <div className={`toast${toast ? " is-visible" : ""}${action ? " has-action" : ""}`} role="status">
-        {toast}
-        {action && (
-          <button type="button" className="toast__action" onClick={action.run}>
-            {action.label}
-          </button>
-        )}
-      </div>
+      <Toast message={toast} action={action} />
     </div>
   );
 }
