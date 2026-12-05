@@ -390,7 +390,6 @@ input {
   display: flex;
   align-items: center;
   gap: 14px;
-  align-self: center;
 }
 .shelf__all {
   display: inline-flex;
@@ -4004,5 +4003,13 @@ button.toc__row:focus-visible .toc__go {
   .gcard__title,
   .gcard__ptitle {
     font-size: 14px;
+  }
+  .gcard__progress {
+    gap: 6px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .gcard__progress .meter {
+    width: 22px;
   }
 }
