@@ -11,6 +11,7 @@ import type { NoteHit, TextHit } from "./lib/api";
 const NotesPanel = lazy(() => import("./components/NotesPanel"));
 const UploadPanel = lazy(() => import("./components/UploadPanel"));
 const ShelfPage = lazy(() => import("./components/ShelfPage"));
+const Styleguide = lazy(() => import("./components/Styleguide"));
 const STATUSES = [
   ["unread", "Unread"],
   ["reading", "Reading"],
@@ -29,6 +30,8 @@ import { api, type Book, type LibraryOverview } from "./lib/api";
 import { SelectionBar } from "./components/SelectionBar";
 import { type BookDrop, VIRTUAL } from "./lib/bookDrag";
 import { markOpenOrigin } from "./lib/openTransition";
+import { startPrefsSync } from "./lib/prefs";
+import { Chip, Toast } from "./components/ui";
 
 const UNSHELVED = "unshelved";
 const SEARCH = `${VIRTUAL}search`;
@@ -81,10 +84,12 @@ export function App() {
   const [reading, setReading] = useState(readFromHash);
   // One shelf on its own page (#shelf=<id>, from "View all"); panels and the reader open on top of it.
   const [shelfPage, setShelfPage] = useState<string | null>(shelfFromHash);
+  // The styleguide (#19) at #styleguide, linked from Settings.
+  const [styleguide, setStyleguide] = useState(styleguideFromHash);
 
   // The open book lives in the URL (#book=<id>), so Back closes the panel and links can be shared.
   useEffect(() => {
-    const sync = () => (setDetailId(bookFromHash()), setReading(readFromHash()), setShelfPage(shelfFromHash()));
+    const sync = () => (setDetailId(bookFromHash()), setReading(readFromHash()), setShelfPage(shelfFromHash()), setStyleguide(styleguideFromHash()));
     addEventListener("popstate", sync);
     addEventListener("hashchange", sync);
     return () => (removeEventListener("popstate", sync), removeEventListener("hashchange", sync));
@@ -133,6 +138,13 @@ export function App() {
     history.replaceState(null, "", location.pathname + location.search);
     setShelfPage(null);
   }, []);
+  const closeStyleguide = useCallback(() => {
+    history.replaceState(null, "", location.pathname + location.search);
+    setStyleguide(false);
+  }, []);
+  useLayoutEffect(() => {
+    if (styleguide) scrollTo(0, 0);
+  }, [styleguide]);
   const shownPage = useRef(shelfPage);
   useLayoutEffect(() => {
     if (shownPage.current === shelfPage) return;
@@ -177,6 +189,8 @@ export function App() {
 
   // Changes made offline are sent now and whenever the connection returns (#13).
   useEffect(() => void import("./lib/outbox").then((o) => o.startOutbox()), []);
+  // Theme and dimming follow the account (#19): pulled now and whenever the app comes back into view.
+  useEffect(() => startPrefsSync(), []);
 
   // Books kept on this device (#13): load what is there, and pick up downloads that were cut off.
   useEffect(() => {
@@ -411,16 +425,16 @@ export function App() {
     <div className="filters" role="group" aria-label="Filter books">
       <div className="pills" role="group" aria-label="Format">
         {formats.map((f) => (
-          <button key={f} type="button" className={`pill pill--toggle${format === f ? " is-on" : ""}`} aria-pressed={format === f} onClick={() => setFormat(format === f ? "" : f)}>
+          <Chip key={f} selected={format === f} onToggle={() => setFormat(format === f ? "" : f)}>
             {f.toUpperCase()}
-          </button>
+          </Chip>
         ))}
       </div>
       <div className="pills" role="group" aria-label="Reading status">
         {STATUSES.map(([v, label]) => (
-          <button key={v} type="button" className={`pill pill--toggle${status === v ? " is-on" : ""}`} aria-pressed={status === v} onClick={() => setStatus(status === v ? "" : v)}>
+          <Chip key={v} selected={status === v} onToggle={() => setStatus(status === v ? "" : v)}>
             {label}
-          </button>
+          </Chip>
         ))}
       </div>
     </div>
@@ -440,8 +454,13 @@ export function App() {
       />
 
       <main className="main">
-        {shelfPage && error && <p className="notice">Couldn’t load the library: {error}</p>}
-        {shelfPage && data && (
+        {styleguide && (
+          <Suspense fallback={null}>
+            <Styleguide onClose={closeStyleguide} />
+          </Suspense>
+        )}
+        {!styleguide && shelfPage && error && <p className="notice">Couldn’t load the library: {error}</p>}
+        {!styleguide && shelfPage && data && (
           <Suspense fallback={null}>
             <ShelfPage
               shelf={pageShelf}
@@ -459,7 +478,7 @@ export function App() {
             />
           </Suspense>
         )}
-        {!shelfPage && (
+        {!styleguide && !shelfPage && (
           <>
             <header className="hero">
               <p className="hero__eyebrow">
@@ -605,14 +624,7 @@ export function App() {
           <div className="dropzone__card">Drop to add to your library, or onto a shelf to put it there</div>
         </div>
       )}
-      <div className={`toast${toast ? " is-visible" : ""}${action ? " has-action" : ""}`} role="status">
-        {toast}
-        {action && (
-          <button type="button" className="toast__action" onClick={action.run}>
-            {action.label}
-          </button>
-        )}
-      </div>
+      <Toast message={toast} action={action} />
     </div>
   );
 }
@@ -629,6 +641,7 @@ function pageHash(params: Record<string, string>): string {
   const h = q.toString();
   return h ? `#${h}` : location.pathname + location.search;
 }
+const styleguideFromHash = () => hashParams().has("styleguide");
 function bookFromHash(): string | null {
   return hashParams().get("book");
 }

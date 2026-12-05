@@ -5,6 +5,7 @@ import { AuthGate } from "./components/AuthGate";
 import { installAuthRedirect } from "./lib/auth";
 import "./styles/tokens.css";
 import "./styles/app.css";
+import "./styles/ui.css";
 
 installAuthRedirect();
 

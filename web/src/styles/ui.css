@@ -1,0 +1,226 @@
+/*
+ * Base components (#19): the parts the React primitives in components/ui add on top of the
+ * porcelain classes in app.css (.btn, .icon-btn, .field, .switch, .segmented, .toast, .pill).
+ * Tokens only.
+ */
+
+/* A part of the page in its own theme (tokens.css): text colour is inherited as a value, so set it again. */
+[data-theme-scope] {
+  color: var(--ink);
+}
+
+/* ---------- Button sizes and states ---------- */
+
+.btn--s {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.btn--l {
+  height: 44px;
+  padding: 0 24px;
+  border-radius: var(--radius-pill);
+}
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  box-shadow: var(--shadow-1), var(--highlight-top);
+  transform: none;
+}
+
+/* ---------- Field hint and error ---------- */
+
+.field__hint {
+  font-size: var(--text-s);
+  line-height: 1.4;
+  color: var(--ink-faint);
+}
+.field__error {
+  font-size: var(--text-s);
+  line-height: 1.4;
+  color: var(--danger);
+}
+.field__input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.field__input:disabled {
+  background: var(--surface-inset);
+  color: var(--ink-soft);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* ---------- Toggle ---------- */
+
+.switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.switch-row:has(.switch:disabled) {
+  cursor: default;
+}
+
+/* ---------- Tabs: the segmented track with a panel below ---------- */
+
+.segmented--tabs {
+  display: inline-grid;
+  grid-auto-columns: minmax(max-content, 1fr);
+}
+.segmented--tabs button {
+  padding: 0 14px;
+}
+.ui-tabs__panel {
+  margin-top: var(--space-3);
+  border-radius: var(--radius-m);
+}
+
+/* ---------- Menu: a popover list of actions ---------- */
+
+.menu-root {
+  position: relative;
+  display: inline-block;
+}
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  min-width: 180px;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--hairline);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-3), var(--highlight-top);
+  transform-origin: top right;
+  animation: pop var(--med) var(--ease);
+}
+.menu--start {
+  right: auto;
+  left: 0;
+  transform-origin: top left;
+}
+.menu[hidden] {
+  display: none;
+}
+.menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 34px;
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink);
+  font-size: var(--text-m);
+  text-align: left;
+  cursor: pointer;
+}
+.menu__item:hover,
+.menu__item:focus-visible {
+  background: var(--surface-inset);
+  outline: none;
+}
+.menu__item:disabled {
+  color: var(--ink-faint);
+  cursor: default;
+  background: none;
+}
+.menu__item.is-danger {
+  color: var(--danger);
+}
+.menu__check {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  flex: none;
+  color: var(--accent);
+}
+
+/* ---------- Dialog and sheet ---------- */
+
+.dialog__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.dialog__body {
+  overflow-y: auto;
+  padding: 0 var(--space-5) var(--space-4);
+  color: var(--ink-soft);
+}
+.dialog__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+/* Phones: a sheet rising from the bottom edge, lit from above like every raised surface. */
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: calc(100dvh - 48px);
+  display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  border: 1px solid var(--hairline);
+  border-bottom: 0;
+  background: var(--skylight), var(--surface-raised);
+  box-shadow: var(--shadow-3), var(--highlight-top);
+  animation: sheet-up var(--med) var(--ease);
+}
+.sheet::before {
+  /* The grab bar: a cue that this is a sheet. */
+  content: "";
+  align-self: center;
+  width: 36px;
+  height: 4px;
+  margin-top: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--hairline-strong);
+}
+.sheet:focus,
+.dialog:focus {
+  outline: none;
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+/* Wider screens: the same content floats at the right, like the book panel. */
+@media (min-width: 721px) {
+  .sheet {
+    top: max(12px, env(safe-area-inset-top));
+    left: auto;
+    right: 12px;
+    bottom: 12px;
+    width: min(420px, calc(100vw - 24px));
+    max-height: none;
+    padding-bottom: 0;
+    border-radius: var(--radius-l);
+    border-bottom: 1px solid var(--hairline);
+    animation-name: slide-in;
+  }
+  .sheet::before {
+    display: none;
+  }
+}
+
+/* Reduced motion: panels fade instead of sliding (the motion tokens are 0 here, so set in ms). */
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .sheet,
+  .menu,
+  .settings__panel {
+    animation: fade 120ms ease-out backwards;
+  }
+}

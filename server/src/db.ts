@@ -227,6 +227,17 @@ const MIGRATIONS: string[] = [
     roman   INTEGER NOT NULL DEFAULT 0
   );
   `,
+  // Per-user display preferences synced across devices (#19): one row per setting (theme, dimByProgress...),
+  // its JSON value and when it was last changed, so each setting is last-write-wins on its own.
+  `
+  CREATE TABLE user_prefs (
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key        TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+  ) WITHOUT ROWID;
+  `,
 ];
 
 /**

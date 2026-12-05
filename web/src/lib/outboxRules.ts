@@ -12,7 +12,9 @@ export type Op =
   | { kind: "ann-create"; bookId: string; id: string; body: NewAnnotation; at: string }
   | { kind: "ann-update"; bookId: string; id: string; patch: { note?: string | null; color?: string | null }; at: string }
   | { kind: "ann-delete"; bookId: string; id: string; at: string }
-  | { kind: "shelves"; bookId: string; shelfIds: string[]; at: string };
+  | { kind: "shelves"; bookId: string; shelfIds: string[]; at: string }
+  /** A display setting synced per user (#19), e.g. the theme. */
+  | { kind: "pref"; key: string; value: unknown; at: string };
 
 /** A queued op: the same, plus its place in the queue once stored. */
 export type Queued = Op & { seq?: number };
@@ -31,6 +33,9 @@ export function enqueue(queue: readonly Queued[], op: Op): Queued[] {
       return [...q.filter((o) => !(o.kind === "progress" && o.bookId === op.bookId)), op];
     case "shelves":
       return [...q.filter((o) => !(o.kind === "shelves" && o.bookId === op.bookId)), op];
+    case "pref":
+      // Only the latest value of each setting matters.
+      return [...q.filter((o) => !(o.kind === "pref" && o.key === op.key)), op];
     case "ann-create":
       return [...q, op];
     case "ann-update": {

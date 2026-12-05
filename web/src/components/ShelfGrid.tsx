@@ -53,7 +53,7 @@ const GridCard = memo(function GridCard({
         disabled={moving}
         aria-pressed={selected || undefined}
       >
-        <span className="gcard__cover" style={{ "--bg": b.spineColor, "--fg": isLight(b.spineColor) ? "#24211c" : "#f5f1e8" } as CSSProperties}>
+        <span className="gcard__cover" style={{ "--bg": b.spineColor, "--fg": isLight(b.spineColor) ? "var(--spine-ink-on-light)" : "var(--spine-ink-on-dark)" } as CSSProperties}>
           {b.coverUrl ? (
             <img src={b.coverUrl} alt="" loading="lazy" decoding="async" draggable={false} />
           ) : (

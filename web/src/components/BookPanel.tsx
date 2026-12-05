@@ -1,6 +1,7 @@
 import { flush as flushOutbox, queueOp } from "../lib/outbox";
 import { KeepDownloaded } from "./KeepDownloaded";
 import { PageNumbers } from "./PageNumbers";
+import { Chip } from "./ui";
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { api, type BookDetail, type FieldSource, type MetadataPatch, type TocEntry } from "../lib/api";
 import { isLight } from "../lib/color";
@@ -437,13 +438,10 @@ function TagEditor({ book, onTags }: { book: BookDetail; onTags: (name: string, 
       <h3 className="panel__h">Tags</h3>
       <ul className="pills">
         {book.tags.map((t) => (
-          <li key={t} className="pill pill--tag">
-            {t}
-            <button type="button" className="pill__x" onClick={() => void onTags(t, true)} aria-label={`Remove tag ${t}`}>
-              <svg width="8" height="8" viewBox="0 0 12 12" aria-hidden>
-                <path d="m2 2 8 8M10 2l-8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-            </button>
+          <li key={t}>
+            <Chip onRemove={() => void onTags(t, true)} removeLabel={`Remove tag ${t}`}>
+              {t}
+            </Chip>
           </li>
         ))}
       </ul>
@@ -527,7 +525,7 @@ function OpenCover({ book, onRead }: { book: BookDetail; onRead: () => void }) {
   const art = book.coverUrl ? (
     <img src={book.coverUrl} alt="" />
   ) : (
-    <span className="panel__plain" style={{ background: book.spineColor, color: light ? "#24211c" : "#f5f1e8" }}>
+    <span className="panel__plain" style={{ background: book.spineColor, color: light ? "var(--spine-ink-on-light)" : "var(--spine-ink-on-dark)" }}>
       <span className="tape__kicker">{book.format.toUpperCase()}</span>
       <span className="tape__ptitle">{book.title}</span>
       {book.author && <span className="tape__pauthor">{book.author}</span>}
@@ -562,7 +560,7 @@ function Cover({
   const art = book.coverUrl ? (
         <img src={book.coverUrl} alt={`Cover of ${book.title}`} />
       ) : (
-        <span className="panel__plain" style={{ background: book.spineColor, color: light ? "#24211c" : "#f5f1e8" }}>
+        <span className="panel__plain" style={{ background: book.spineColor, color: light ? "var(--spine-ink-on-light)" : "var(--spine-ink-on-dark)" }}>
           <span className="tape__kicker">{book.format.toUpperCase()}</span>
           <span className="tape__ptitle">{book.title}</span>
           {book.author && <span className="tape__pauthor">{book.author}</span>}
