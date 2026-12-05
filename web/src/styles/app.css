@@ -384,6 +384,60 @@ input {
   font-size: 13px;
   white-space: nowrap;
 }
+/* Count, View all and arrows on the right of each shelf's title (concept 05). */
+.shelf__actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  align-self: center;
+}
+.shelf__all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 14px;
+  border-left: 1px solid var(--hairline-strong);
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.shelf__all svg {
+  transition: transform var(--fast) var(--ease);
+}
+.shelf__all:hover svg {
+  transform: translate(1.5px, -1.5px);
+}
+.shelf__arrows {
+  display: flex;
+  gap: 6px;
+}
+.square-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-1), var(--highlight-top);
+  color: var(--ink);
+  cursor: pointer;
+  transition: opacity var(--fast), box-shadow var(--fast);
+}
+.square-btn:hover {
+  box-shadow: var(--shadow-2), var(--highlight-top);
+}
+.square-btn:active {
+  transform: translateY(1px);
+}
+.square-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
 
 /*
  * The stage: books stand on a porcelain ledge that runs the full width of the room.
@@ -895,6 +949,25 @@ input {
   }
   .caption {
     margin-top: 14px;
+  }
+  /* Phones browse with the caption's arrows under the books; the head keeps just the title and View all. */
+  .shelf__arrows {
+    display: none;
+  }
+  .shelf__actions {
+    gap: 10px;
+  }
+  .shelf__all {
+    padding-left: 10px;
+  }
+}
+@media (max-width: 480px) {
+  .shelf__count {
+    display: none;
+  }
+  .shelf__all {
+    padding-left: 0;
+    border-left: 0;
   }
 }
 
