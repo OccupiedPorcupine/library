@@ -19,6 +19,7 @@ import { BOOK_STEPS } from "./jobSteps.js";
 import { registerPreviewRoutes } from "./previewRoutes.js";
 import { PreviewService, registerPreviewService } from "./previews.js";
 import { registerLabelRoutes } from "./pageLabels.js";
+import { registerPrefsRoutes } from "./prefs.js";
 import { startPeriodicScan, type PeriodicScan } from "./scanner.js";
 
 export async function buildApp(
@@ -98,6 +99,8 @@ export async function buildApp(
   registerEntryRoutes(app, library, storage);
   registerPreviewRoutes(app, library, previews);
   registerLabelRoutes(app, db);
+  // Theme and other display settings, synced per user (#19).
+  registerPrefsRoutes(app, db);
 
   app.post("/api/library/scan", async () => library.scan());
 
