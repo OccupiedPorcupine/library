@@ -22,7 +22,7 @@ A personal library web app: a home for my books with themed shelves, custom anim
 - A minimal in-app reader: foliate-js for EPUB, MOBI/AZW3, FB2 and CBZ; pdf.js for PDF (pages render as you scroll, soft dark mode). Remembers where you were on each device and saves reading progress.
 - Spines take their colour from the cover.
 - **AI shelving (optional):** new books that land on no shelf are placed on a matching shelf; **Sort with AI** does the same for all unshelved books. When books share a theme no shelf covers, a suggested shelf appears as a card you can rename, add or dismiss. Nothing new is created without you.
-- Themed shelves stacked vertically. Books stand as 3D boxes; the one in focus swings round to show its cover. Drag, swipe, scroll sideways, click a spine or use the arrow keys to browse. A sticky pill of shelf names jumps between shelves.
+- Themed shelves stacked vertically. Books stand as 3D boxes; the one in focus swings round to show its cover. Drag, swipe, scroll sideways, click a spine or use the arrow keys to browse. A sticky pill of shelf names jumps between shelves. Each shelf's head has arrows and **View all**, which opens that shelf on its own page (linkable, Back returns to where you were) as the 3D shelf or a plain grid of covers; the choice is saved per device. Opening a book grows the reader out of it (a plain fade with reduced motion).
 - Reading progress lights each book from the bottom up; finished books are at full brightness. This dimming can be turned off in display settings (saved per device).
 - Porcelain design in light and dark mode.
 - Storage on a folder (local disk or NAS mount) or any S3-compatible server.

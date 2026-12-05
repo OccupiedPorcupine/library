@@ -14,14 +14,19 @@ interface Props {
   books: Book[];
   /** Opens the book's detail panel. */
   onDetails: (book: Book) => void;
-  /** Opens the book in the reader. */
-  onRead: (book: Book) => void;
+  /** Opens the book in the reader; from is the focused book's cover, for the opening animation. */
+  onRead: (book: Book, from?: Element | null) => void;
   /** A book picked up off this shelf was dropped on another one. */
   onMove?: (drop: BookDrop) => void;
   /** Selection mode: clicking a book toggles it instead of opening it. */
   selecting?: boolean;
   selected?: ReadonlySet<string>;
   onToggle?: (book: Book) => void;
+  /** Opens this shelf on its own page ("View all"); its link goes to viewAllHref. */
+  onViewAll?: () => void;
+  viewAllHref?: string;
+  /** Show the numbered title row (off on the single-shelf page, which has its own heading). */
+  heading?: boolean;
 }
 
 const GAP = 3;
@@ -47,12 +52,16 @@ const mod = (a: number, m: number) => ((a % m) + m) % m;
  * writes transforms straight to the DOM; React only re-renders when the focused
  * book changes. Only books near the viewport are mounted.
  */
-export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, selecting, selected, onToggle }: Props) {
+export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, selecting, selected, onToggle, onViewAll, viewAllHref, heading = true }: Props) {
   const kept = useKept();
   const online = useOnline();
   const stageRef = useRef<HTMLDivElement>(null);
   const booksRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 1000, h: 300 });
+  // The stage runs the full width of the window, so start from that and skip a reflow once it is measured.
+  const [size, setSize] = useState(() => {
+    const w = typeof document === "undefined" ? 1000 : document.documentElement.clientWidth;
+    return { w, h: w < 720 ? 250 : 360 };
+  });
   // "slot" is an unbounded position along the shelf; on long shelves it wraps round.
   const [slot, setSlot] = useState(() => initialIndex(books));
 
@@ -184,6 +193,8 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, sel
     },
     [kick, loop, n],
   );
+  /** Moves the focus d books along: the arrow keys, the caption arrows and the header arrows all use this. */
+  const step = useCallback((d: number) => goTo(target.current + d), [goTo]);
 
   // Size the shelf from its container.
   useLayoutEffect(() => {
@@ -338,8 +349,8 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, sel
   }, [avgStep, goTo, kick, loop, n]);
 
   const onKey = (e: KeyboardEvent) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1, PageDown: 5, PageUp: -5 }[e.key];
-    if (step) (goTo(target.current + step), e.preventDefault());
+    const d = { ArrowRight: 1, ArrowLeft: -1, PageDown: 5, PageUp: -5 }[e.key];
+    if (d) (step(d), e.preventDefault());
     const start = target.current - mod(target.current, n);
     if (e.key === "Home") (goTo(start), e.preventDefault());
     if (e.key === "End") (goTo(start + n - 1), e.preventDefault());
@@ -381,15 +392,50 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, sel
 
   return (
     <section className="shelf" id={`shelf-${id}`} aria-labelledby={`shelf-${id}-title`} data-shelf={id}>
-      <header className="shelf__head">
-        <h2 id={`shelf-${id}-title`} className="shelf__title">
-          <span className="shelf__num">{num}</span>
+      {heading ? (
+        <header className="shelf__head">
+          <h2 id={`shelf-${id}-title`} className="shelf__title">
+            <span className="shelf__num">{num}</span>
+            {name}
+          </h2>
+          <div className="shelf__actions">
+            <span className="shelf__count">
+              {n} {n === 1 ? "book" : "books"}
+            </span>
+            {onViewAll && (
+              <a
+                className="shelf__all"
+                href={viewAllHref}
+                aria-label={`View all ${n} on ${name}`}
+                onClick={(e) => {
+                  // Let a modified click open the shelf in a new tab.
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  onViewAll();
+                }}
+              >
+                View all
+                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+                  <path d="M2.5 7.5l5-5M3.5 2.5h4v4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </a>
+            )}
+            {/* Phones already have these arrows in the caption, right under the books, so the head stays short there. */}
+            <span className="shelf__arrows">
+              <button type="button" className="square-btn" onClick={() => step(-1)} disabled={!loop && focus <= 0} aria-label={`Previous book on ${name}`}>
+                <Chevron dir="left" />
+              </button>
+              <button type="button" className="square-btn" onClick={() => step(1)} disabled={!loop && focus >= n - 1} aria-label={`Next book on ${name}`}>
+                <Chevron dir="right" />
+              </button>
+            </span>
+          </div>
+        </header>
+      ) : (
+        <h2 id={`shelf-${id}-title`} className="visually-hidden">
           {name}
         </h2>
-        <span className="shelf__count">
-          {n} {n === 1 ? "book" : "books"}
-        </span>
-      </header>
+      )}
 
       <div
         className="stage"
@@ -440,7 +486,7 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, sel
             </span>
           </div>
           <div className="caption__nav">
-            <button type="button" className="round-btn" onClick={() => goTo(target.current - 1)} disabled={!loop && focus <= 0} aria-label="Previous book">
+            <button type="button" className="round-btn" onClick={() => step(-1)} disabled={!loop && focus <= 0} aria-label="Previous book">
               <Arrow dir="left" />
             </button>
             {selecting && onToggle && !moving ? (
@@ -461,12 +507,16 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, sel
                 <button type="button" className="btn" onClick={() => onDetails(current)}>
                   Details
                 </button>
-                <button type="button" className="btn btn--primary" onClick={() => onRead(current)}>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => onRead(current, booksRef.current?.querySelector(`.tape[data-i="${target.current}"] .tape__cover`))}
+                >
                   Read
                 </button>
               </>
             )}
-            <button type="button" className="round-btn" onClick={() => goTo(target.current + 1)} disabled={!loop && focus >= n - 1} aria-label="Next book">
+            <button type="button" className="round-btn" onClick={() => step(1)} disabled={!loop && focus >= n - 1} aria-label="Next book">
               <Arrow dir="right" />
             </button>
           </div>
@@ -487,6 +537,14 @@ function Arrow({ dir }: { dir: "left" | "right" }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+function Chevron({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+      <path d={dir === "left" ? "M8.5 3 4.5 7l4 4" : "M5.5 3l4 4-4 4"} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

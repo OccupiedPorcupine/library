@@ -2,7 +2,7 @@ import { ContinueReading } from "./components/ContinueReading";
 import { OfflineBadge } from "./components/OfflineBadge";
 import { useOnline } from "./lib/online";
 import { useKept } from "./lib/useDevice";
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { uploads } from "./lib/uploads";
 import { NoteList, noteTarget } from "./components/NoteList";
 import { TextHits } from "./components/TextHits";
@@ -10,6 +10,7 @@ import type { NoteHit, TextHit } from "./lib/api";
 
 const NotesPanel = lazy(() => import("./components/NotesPanel"));
 const UploadPanel = lazy(() => import("./components/UploadPanel"));
+const ShelfPage = lazy(() => import("./components/ShelfPage"));
 const STATUSES = [
   ["unread", "Unread"],
   ["reading", "Reading"],
@@ -27,8 +28,10 @@ import { ShelfTabs } from "./components/ShelfTabs";
 import { api, type Book, type LibraryOverview } from "./lib/api";
 import { SelectionBar } from "./components/SelectionBar";
 import { type BookDrop, VIRTUAL } from "./lib/bookDrag";
+import { markOpenOrigin } from "./lib/openTransition";
 
 const UNSHELVED = "unshelved";
+const SEARCH = `${VIRTUAL}search`;
 /** Binding colours for books that are still uploading (the server picks the real one). */
 const PENDING_SPINES = ["#2f4b6e", "#7a2e35", "#2f5a46", "#5b4a7a", "#8a6a3a", "#3a3d44"];
 
@@ -76,10 +79,12 @@ export function App() {
   const answer = hits && hits.key === searchKey ? hits : null;
   const [detailId, setDetailId] = useState<string | null>(bookFromHash);
   const [reading, setReading] = useState(readFromHash);
+  // One shelf on its own page (#shelf=<id>, from "View all"); panels and the reader open on top of it.
+  const [shelfPage, setShelfPage] = useState<string | null>(shelfFromHash);
 
   // The open book lives in the URL (#book=<id>), so Back closes the panel and links can be shared.
   useEffect(() => {
-    const sync = () => (setDetailId(bookFromHash()), setReading(readFromHash()));
+    const sync = () => (setDetailId(bookFromHash()), setReading(readFromHash()), setShelfPage(shelfFromHash()));
     addEventListener("popstate", sync);
     addEventListener("hashchange", sync);
     return () => (removeEventListener("popstate", sync), removeEventListener("hashchange", sync));
@@ -91,20 +96,20 @@ export function App() {
   const needsConnection = useCallback(() => setToast("That book isn’t on this device. Turn on Keep downloaded for it while you’re online."), []);
   const openDetails = useCallback((b: Book) => {
     if (bookFromHash() === b.id) return;
-    history.pushState({ panel: true }, "", `#book=${encodeURIComponent(b.id)}`);
+    history.pushState({ panel: true }, "", pageHash({ book: b.id }));
     setDetailId(b.id);
   }, []);
   // The reader sits on top of the preview: #read=<id>&at=<href or page>. Back returns to the preview.
-  const openReader = useCallback((id: string, at?: string) => {
-    const q = new URLSearchParams({ read: id });
-    if (at) q.set("at", at);
-    history.pushState({ reader: true }, "", `#${q}`);
+  // It grows out of the book it was opened from (or the last tap), see lib/openTransition.
+  const openReader = useCallback((id: string, at?: string, from?: Element | null) => {
+    markOpenOrigin(from);
+    history.pushState({ reader: true }, "", pageHash(at ? { read: id, at } : { read: id }));
     setReading({ id, at: at ?? null });
   }, []);
   const closeReader = useCallback(() => {
     if (history.state?.reader) return history.back();
     const id = readFromHash()?.id;
-    history.replaceState(null, "", id ? `#book=${encodeURIComponent(id)}` : location.pathname + location.search);
+    history.replaceState(null, "", pageHash(id ? { book: id } : {}));
     setReading(null);
     setDetailId(id ?? null);
   }, []);
@@ -112,9 +117,30 @@ export function App() {
   const closeDetails = useCallback(() => {
     if (history.state?.panel) return history.back();
     // Opened from a link: clear the hash without leaving the app.
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(null, "", pageHash({}));
     setDetailId(null);
   }, []);
+
+  // "View all" opens a shelf on its own page; Back (or "All shelves") returns to where you were on the home page.
+  const homeScroll = useRef(0);
+  const openShelf = useCallback((id: string) => {
+    homeScroll.current = scrollY;
+    history.pushState({ shelf: true }, "", shelfHref(id));
+    setShelfPage(id);
+  }, []);
+  const closeShelf = useCallback(() => {
+    if (history.state?.shelf) return history.back();
+    history.replaceState(null, "", location.pathname + location.search);
+    setShelfPage(null);
+  }, []);
+  const shownPage = useRef(shelfPage);
+  useLayoutEffect(() => {
+    if (shownPage.current === shelfPage) return;
+    const wasHome = !shownPage.current;
+    shownPage.current = shelfPage;
+    if (shelfPage) scrollTo(0, 0);
+    else if (!wasHome) scrollTo(0, homeScroll.current);
+  }, [shelfPage]);
 
   // Books still on their way show on the Unshelved shelf and build up from the bottom as bytes arrive.
   const queue = useSyncExternalStore(uploads.subscribe, uploads.getSnapshot);
@@ -337,8 +363,8 @@ export function App() {
     };
   }, [upload]);
 
-  const shelves = useMemo(() => {
-    if (!data) return [];
+  const { shelves, everyShelf } = useMemo(() => {
+    if (!data) return { shelves: [], everyShelf: [] };
     const lower = q.toLowerCase();
     const filtering = !!(q || format || status);
     // The server's answer when it has arrived, else the same idea computed here, instantly.
@@ -353,18 +379,51 @@ export function App() {
       // Ranked results: one shelf in relevance order.
       const byId = new Map(booksById);
       const ranked = answer.books.map((b) => byId.get(b.id)).filter((b): b is Book => !!b);
-      return ranked.length ? [{ id: `${VIRTUAL}search`, name: "Best matches", position: -1, books: ranked }] : [];
+      const best = { id: SEARCH, name: "Best matches", position: -1, books: ranked, total: ranked.length };
+      return { shelves: ranked.length ? [best] : [], everyShelf: [best] };
     }
     // "Currently reading" and "Recently added" come first; they are computed, so only shown when not empty or filtering.
-    const all = [...(filtering ? [] : (data.virtualShelves ?? [])), ...data.shelves];
+    const every = [...(data.virtualShelves ?? []), ...data.shelves];
     // New uploads land unshelved; books still uploading show there first.
     const loose = [...pending, ...data.unshelved];
-    if (loose.length) all.push({ id: UNSHELVED, name: "Unshelved", position: 1e9, books: loose });
-    return all.map((s) => ({ ...s, books: s.books.filter(match) })).filter((s) => s.books.length > 0);
+    if (loose.length) every.push({ id: UNSHELVED, name: "Unshelved", position: 1e9, books: loose });
+    const filtered = every.map((s) => ({ ...s, books: s.books.filter(match), total: s.books.length }));
+    return {
+      shelves: filtered.filter((s) => s.books.length > 0 && !(filtering && s.id.startsWith(VIRTUAL))),
+      // The single-shelf page keeps its shelf even when the filters empty it.
+      everyShelf: filtered,
+    };
   }, [data, pending, q, format, status, answer, booksById]);
+  const pageShelf = shelfPage ? (everyShelf.find((s) => s.id === shelfPage) ?? null) : null;
   const formats = useMemo(
     () => [...new Set(data ? [...data.shelves.flatMap((s) => s.books), ...data.unshelved].map((b) => b.format) : [])].sort(),
     [data],
+  );
+
+  // What clicking a book does, wherever it is (shelf, grid): details, or the reader, if it can be opened here.
+  const showDetails = useCallback((b: Book) => (available(b) ? openDetails(b) : needsConnection()), [available, openDetails, needsConnection]);
+  const readBook = useCallback(
+    (b: Book, from?: Element | null) =>
+      !available(b) ? needsConnection() : READABLE.has(b.format) ? openReader(b.id, undefined, from) : void window.open(api.fileUrl(b.id), "_blank", "noopener"),
+    [available, needsConnection, openReader],
+  );
+  const filters = (
+    <div className="filters" role="group" aria-label="Filter books">
+      <div className="pills" role="group" aria-label="Format">
+        {formats.map((f) => (
+          <button key={f} type="button" className={`pill pill--toggle${format === f ? " is-on" : ""}`} aria-pressed={format === f} onClick={() => setFormat(format === f ? "" : f)}>
+            {f.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      <div className="pills" role="group" aria-label="Reading status">
+        {STATUSES.map(([v, label]) => (
+          <button key={v} type="button" className={`pill pill--toggle${status === v ? " is-on" : ""}`} aria-pressed={status === v} onClick={() => setStatus(status === v ? "" : v)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 
   const total = data ? new Set([...data.shelves.flatMap((s) => s.books), ...data.unshelved].map((b) => b.id)).size : 0;
@@ -381,97 +440,108 @@ export function App() {
       />
 
       <main className="main">
-        <header className="hero">
-          <p className="hero__eyebrow">
-            <span className="hero__dot" aria-hidden />
-            Personal library
-          </p>
-          <h1 className="hero__title">Your shelves</h1>
-          <p className="hero__sub">
-            {data ? (
-              <>
-                {total} {total === 1 ? "book" : "books"}
-                {inProgress > 0 && <> · {inProgress} in progress</>}
-                {total > 0 && (
-                  <button type="button" className="hero__sort" aria-pressed={selecting} onClick={() => (selecting ? endSelecting() : setSelecting(true))}>
-                    {selecting ? "Done selecting" : "Select"}
-                  </button>
+        {shelfPage && error && <p className="notice">Couldn’t load the library: {error}</p>}
+        {shelfPage && data && (
+          <Suspense fallback={null}>
+            <ShelfPage
+              shelf={pageShelf}
+              total={pageShelf?.total ?? 0}
+              filters={filters}
+              filtering={!!(q || format || status)}
+              onBack={closeShelf}
+              onDetails={showDetails}
+              onRead={readBook}
+              onMove={moveBook}
+              available={available}
+              selecting={selecting}
+              selected={selected}
+              onToggle={toggleSelected}
+            />
+          </Suspense>
+        )}
+        {!shelfPage && (
+          <>
+            <header className="hero">
+              <p className="hero__eyebrow">
+                <span className="hero__dot" aria-hidden />
+                Personal library
+              </p>
+              <h1 className="hero__title">Your shelves</h1>
+              <p className="hero__sub">
+                {data ? (
+                  <>
+                    {total} {total === 1 ? "book" : "books"}
+                    {inProgress > 0 && <> · {inProgress} in progress</>}
+                    {total > 0 && (
+                      <button type="button" className="hero__sort" aria-pressed={selecting} onClick={() => (selecting ? endSelecting() : setSelecting(true))}>
+                        {selecting ? "Done selecting" : "Select"}
+                      </button>
+                    )}
+                    {data.ai && data.unshelved.length > 0 && (
+                      <button type="button" className="hero__sort" onClick={sortWithAi} disabled={sorting}>
+                        <Spark /> {sorting ? "Sorting…" : `Sort ${data.unshelved.length} unshelved with AI`}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  " "
                 )}
-                {data.ai && data.unshelved.length > 0 && (
-                  <button type="button" className="hero__sort" onClick={sortWithAi} disabled={sorting}>
-                    <Spark /> {sorting ? "Sorting…" : `Sort ${data.unshelved.length} unshelved with AI`}
-                  </button>
+              </p>
+            </header>
+
+            {error && <p className="notice">Couldn’t load the library: {error}</p>}
+
+            {data && total === 0 && pending.length === 0 && <EmptyState onUpload={upload} />}
+
+            {data && (total > 0 || pending.length > 0) && (
+              <>
+                <ShelfSuggestions suggestions={data.suggestions ?? []} books={booksById} onChanged={load} onToast={setToast} />
+                {!query.trim() && <ContinueReading books={[...data.shelves.flatMap((s) => s.books), ...data.unshelved]} onRead={(b) => (available(b) ? openReader(b.id) : needsConnection())} />}
+                {filters}
+                <ShelfTabs
+                  shelves={shelves.map((s) => ({ id: s.id, name: s.name, count: s.books.length }))}
+                  onCreate={(name) =>
+                    api
+                      .createShelf(name)
+                      .then(load)
+                      .catch((e: Error) => setToast(e.message))
+                  }
+                  onEdit={() => setEditingShelves(true)}
+                />
+                <div className="shelves">
+                  {shelves.map((s, i) => (
+                    <Shelf3D
+                      key={s.id}
+                      index={i}
+                      id={s.id}
+                      name={s.name}
+                      books={s.books}
+                      onDetails={showDetails}
+                      onMove={moveBook}
+                      selecting={selecting}
+                      selected={selected}
+                      onToggle={toggleSelected}
+                      onRead={readBook}
+                      // Search results are already a list of their own; every other shelf can open on its page.
+                      onViewAll={s.id === SEARCH ? undefined : () => openShelf(s.id)}
+                      viewAllHref={shelfHref(s.id)}
+                    />
+                  ))}
+                  {shelves.length === 0 && <p className="notice">No books match{q ? ` “${q}”` : " these filters"}.</p>}
+                </div>
+                {q && answer && answer.text && answer.text.length > 0 && (
+                  <section className="search-notes" aria-label="Matching text">
+                    <h2>In the text</h2>
+                    <TextHits hits={answer.text} onOpen={(h) => openReader(h.book.id, String(h.page))} />
+                  </section>
+                )}
+                {q && answer && answer.notes.length > 0 && (
+                  <section className="search-notes" aria-label="Matching notes">
+                    <h2>In your notes</h2>
+                    <NoteList hits={answer.notes} grouped={false} onOpen={(h) => openReader(h.book.id, noteTarget(h))} />
+                  </section>
                 )}
               </>
-            ) : (
-              " "
-            )}
-          </p>
-        </header>
-
-        {error && <p className="notice">Couldn’t load the library: {error}</p>}
-
-        {data && total === 0 && pending.length === 0 && <EmptyState onUpload={upload} />}
-
-        {data && (total > 0 || pending.length > 0) && (
-          <>
-            <ShelfSuggestions suggestions={data.suggestions ?? []} books={booksById} onChanged={load} onToast={setToast} />
-            {!query.trim() && <ContinueReading books={[...data.shelves.flatMap((s) => s.books), ...data.unshelved]} onRead={(b) => (available(b) ? openReader(b.id) : needsConnection())} />}
-            <div className="filters" role="group" aria-label="Filter books">
-              <div className="pills" role="group" aria-label="Format">
-                {formats.map((f) => (
-                  <button key={f} type="button" className={`pill pill--toggle${format === f ? " is-on" : ""}`} aria-pressed={format === f} onClick={() => setFormat(format === f ? "" : f)}>
-                    {f.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-              <div className="pills" role="group" aria-label="Reading status">
-                {STATUSES.map(([v, label]) => (
-                  <button key={v} type="button" className={`pill pill--toggle${status === v ? " is-on" : ""}`} aria-pressed={status === v} onClick={() => setStatus(status === v ? "" : v)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <ShelfTabs
-              shelves={shelves.map((s) => ({ id: s.id, name: s.name, count: s.books.length }))}
-              onCreate={(name) =>
-                api
-                  .createShelf(name)
-                  .then(load)
-                  .catch((e: Error) => setToast(e.message))
-              }
-              onEdit={() => setEditingShelves(true)}
-            />
-            <div className="shelves">
-              {shelves.map((s, i) => (
-                <Shelf3D
-                  key={s.id}
-                  index={i}
-                  id={s.id}
-                  name={s.name}
-                  books={s.books}
-                  onDetails={(b) => (available(b) ? openDetails(b) : needsConnection())}
-                  onMove={moveBook}
-                  selecting={selecting}
-                  selected={selected}
-                  onToggle={toggleSelected}
-                  onRead={(b) => (!available(b) ? needsConnection() : READABLE.has(b.format) ? openReader(b.id) : window.open(api.fileUrl(b.id), "_blank", "noopener"))}
-                />
-              ))}
-              {shelves.length === 0 && <p className="notice">No books match{q ? ` “${q}”` : " these filters"}.</p>}
-            </div>
-            {q && answer && answer.text && answer.text.length > 0 && (
-              <section className="search-notes" aria-label="Matching text">
-                <h2>In the text</h2>
-                <TextHits hits={answer.text} onOpen={(h) => openReader(h.book.id, String(h.page))} />
-              </section>
-            )}
-            {q && answer && answer.notes.length > 0 && (
-              <section className="search-notes" aria-label="Matching notes">
-                <h2>In your notes</h2>
-                <NoteList hits={answer.notes} grouped={false} onOpen={(h) => openReader(h.book.id, noteTarget(h))} />
-              </section>
             )}
           </>
         )}
@@ -548,6 +618,17 @@ export function App() {
 }
 
 const hashParams = () => new URLSearchParams(location.hash.slice(1));
+function shelfFromHash(): string | null {
+  return hashParams().get("shelf");
+}
+const shelfHref = (id: string) => `#${new URLSearchParams({ shelf: id })}`;
+/** The URL for a panel or the reader opened from the current page: keeps the single-shelf page (#shelf=) underneath. */
+function pageHash(params: Record<string, string>): string {
+  const shelf = shelfFromHash();
+  const q = new URLSearchParams(shelf ? { shelf, ...params } : params);
+  const h = q.toString();
+  return h ? `#${h}` : location.pathname + location.search;
+}
 function bookFromHash(): string | null {
   return hashParams().get("book");
 }
