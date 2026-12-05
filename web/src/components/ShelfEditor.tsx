@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { setShelfKept } from "../lib/autoKeep";
 import { useAutoPrefs } from "../lib/devicePrefs";
+import { Button, Dialog, IconButton } from "./ui";
 
 interface Props {
   shelves: { id: string; name: string; count: number }[];
@@ -17,7 +18,6 @@ export function ShelfEditor({ shelves, onClose, onChanged, onToast }: Props) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
   const listRef = useRef<HTMLOListElement>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; startY: number; h: number } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
 
@@ -25,13 +25,6 @@ export function ShelfEditor({ shelves, onClose, onChanged, onToast }: Props) {
   useEffect(() => {
     if (!drag.current) setOrder((o) => shelves.map((s) => ({ ...s, name: o.find((x) => x.id === s.id)?.name ?? s.name })));
   }, [shelves]);
-
-  useEffect(() => {
-    dialogRef.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [onClose]);
 
   const saveOrder = async (next: typeof order) => {
     setOrder(next);
@@ -113,84 +106,69 @@ export function ShelfEditor({ shelves, onClose, onChanged, onToast }: Props) {
   };
 
   return (
-    <div className="panel-root">
-      <div className="panel-scrim" onClick={onClose} aria-hidden />
-      <div className="editor" role="dialog" aria-modal="true" aria-labelledby="editor-title" tabIndex={-1} ref={dialogRef}>
-        <div className="panel__bar">
-          <span className="panel__kicker" id="editor-title">
-            Edit shelves
-          </span>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
-              <path d="m2 2 8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-        <p className="editor__hint">Drag the handle to reorder. To move a book, drag it from one shelf onto another (or onto a shelf name in the bar), or tick its shelves in its preview.</p>
-        <ol className="editor__list" ref={listRef}>
-          {order.map((s, i) => (
-            <li key={s.id} className={`editor__row${dragging === s.id ? " is-dragging" : ""}`}>
-              <button
-                type="button"
-                className="editor__handle"
-                aria-label={`Reorder ${s.name}`}
-                onPointerDown={(e) => onHandleDown(e, s.id)}
-                onPointerMove={onHandleMove}
-                onPointerUp={onHandleUp}
-                onPointerCancel={onHandleUp}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowUp") (move(i, -1), e.preventDefault());
-                  if (e.key === "ArrowDown") (move(i, 1), e.preventDefault());
-                }}
-              >
-                <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden>
-                  {[2, 7, 12].map((y) => [3, 9].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.3" fill="currentColor" />))}
+    <Dialog className="editor" title="Edit shelves" onClose={onClose}>
+      <p className="editor__hint">Drag the handle to reorder. To move a book, drag it from one shelf onto another (or onto a shelf name in the bar), or tick its shelves in its preview.</p>
+      <ol className="editor__list" ref={listRef}>
+        {order.map((s, i) => (
+          <li key={s.id} className={`editor__row${dragging === s.id ? " is-dragging" : ""}`}>
+            <button
+              type="button"
+              className="editor__handle"
+              aria-label={`Reorder ${s.name}`}
+              onPointerDown={(e) => onHandleDown(e, s.id)}
+              onPointerMove={onHandleMove}
+              onPointerUp={onHandleUp}
+              onPointerCancel={onHandleUp}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowUp") (move(i, -1), e.preventDefault());
+                if (e.key === "ArrowDown") (move(i, 1), e.preventDefault());
+              }}
+            >
+              <svg width="12" height="14" viewBox="0 0 12 14" aria-hidden>
+                {[2, 7, 12].map((y) => [3, 9].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.3" fill="currentColor" />))}
+              </svg>
+            </button>
+            <input
+              className="field__input editor__name"
+              defaultValue={s.name}
+              aria-label="Shelf name"
+              onBlur={(e) => void rename(s.id, e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            />
+            <span className="editor__count">{s.count}</span>
+            <label className="editor__keep" title="Download every book on this shelf to this device, and new ones as they are added">
+              <input type="checkbox" role="switch" className="switch" aria-label={`Keep ${s.name} downloaded`} checked={prefs.shelves.includes(s.id)} onChange={(e) => setShelfKept(s.id, e.target.checked)} />
+              Keep downloaded
+            </label>
+            {confirm === s.id ? (
+              <span className="editor__confirm">
+                <Button variant="danger" onClick={() => void remove(s.id)}>
+                  Delete
+                </Button>
+                <Button onClick={() => setConfirm(null)}>Keep</Button>
+              </span>
+            ) : (
+              <IconButton label={`Delete ${s.name}`} title="Delete shelf" onClick={() => setConfirm(s.id)}>
+                <svg width="13" height="14" viewBox="0 0 13 14" aria-hidden>
+                  <path d="M1.5 3.5h10M5 3.5V2h3v1.5M3 3.5l.7 8.5h5.6l.7-8.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
-              </button>
-              <input
-                className="field__input editor__name"
-                defaultValue={s.name}
-                aria-label="Shelf name"
-                onBlur={(e) => void rename(s.id, e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-              />
-              <span className="editor__count">{s.count}</span>
-              <label className="editor__keep" title="Download every book on this shelf to this device, and new ones as they are added">
-                <input type="checkbox" role="switch" className="switch" aria-label={`Keep ${s.name} downloaded`} checked={prefs.shelves.includes(s.id)} onChange={(e) => setShelfKept(s.id, e.target.checked)} />
-                Keep downloaded
-              </label>
-              {confirm === s.id ? (
-                <span className="editor__confirm">
-                  <button type="button" className="btn btn--danger" onClick={() => void remove(s.id)}>
-                    Delete
-                  </button>
-                  <button type="button" className="btn" onClick={() => setConfirm(null)}>
-                    Keep
-                  </button>
-                </span>
-              ) : (
-                <button type="button" className="icon-btn" aria-label={`Delete ${s.name}`} title="Delete shelf" onClick={() => setConfirm(s.id)}>
-                  <svg width="13" height="14" viewBox="0 0 13 14" aria-hidden>
-                    <path d="M1.5 3.5h10M5 3.5V2h3v1.5M3 3.5l.7 8.5h5.6l.7-8.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-              )}
-            </li>
-          ))}
-        </ol>
-        <form
-          className="editor__add"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void add();
-          }}
-        >
-          <input className="field__input" placeholder="New shelf name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New shelf name" />
-          <button type="submit" className="btn btn--primary" disabled={!newName.trim()}>
-            Add shelf
-          </button>
-        </form>
-      </div>
-    </div>
+              </IconButton>
+            )}
+          </li>
+        ))}
+      </ol>
+      <form
+        className="editor__add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <input className="field__input" placeholder="New shelf name" value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New shelf name" />
+        <Button type="submit" variant="primary" disabled={!newName.trim()}>
+          Add shelf
+        </Button>
+      </form>
+    </Dialog>
   );
 }
