@@ -14,8 +14,8 @@ interface Props {
   books: Book[];
   /** Opens the book's detail panel. */
   onDetails: (book: Book) => void;
-  /** Opens the book in the reader. */
-  onRead: (book: Book) => void;
+  /** Opens the book in the reader; from is the focused book's cover, for the opening animation. */
+  onRead: (book: Book, from?: Element | null) => void;
   /** A book picked up off this shelf was dropped on another one. */
   onMove?: (drop: BookDrop) => void;
   /** Selection mode: clicking a book toggles it instead of opening it. */
@@ -507,7 +507,11 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, sel
                 <button type="button" className="btn" onClick={() => onDetails(current)}>
                   Details
                 </button>
-                <button type="button" className="btn btn--primary" onClick={() => onRead(current)}>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => onRead(current, booksRef.current?.querySelector(`.tape[data-i="${target.current}"] .tape__cover`))}
+                >
                   Read
                 </button>
               </>

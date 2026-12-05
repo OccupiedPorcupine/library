@@ -1719,7 +1719,23 @@ button.toc__row:focus-visible .toc__go {
   display: grid;
   grid-template-rows: auto 1fr auto;
   background: var(--skylight), var(--wall);
-  animation: fade var(--med) var(--ease);
+  /* Grows out of the book it was opened from (#9, lib/openTransition.ts). No fill: once done, no transform is left behind. */
+  animation: open-book 220ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+}
+@keyframes open-book {
+  from {
+    opacity: 0;
+    transform: translate(var(--open-dx, 0px), var(--open-dy, 0px)) scale(var(--open-s, 0.96));
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* A plain fade. Set in ms here because the motion tokens are 0 under reduced motion. */
+  .reader {
+    animation: fade 180ms ease-out backwards;
+  }
 }
 .reader__bar {
   display: flex;

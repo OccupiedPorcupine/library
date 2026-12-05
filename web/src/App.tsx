@@ -28,6 +28,7 @@ import { ShelfTabs } from "./components/ShelfTabs";
 import { api, type Book, type LibraryOverview } from "./lib/api";
 import { SelectionBar } from "./components/SelectionBar";
 import { type BookDrop, VIRTUAL } from "./lib/bookDrag";
+import { markOpenOrigin } from "./lib/openTransition";
 
 const UNSHELVED = "unshelved";
 /** Binding colours for books that are still uploading (the server picks the real one). */
@@ -98,7 +99,9 @@ export function App() {
     setDetailId(b.id);
   }, []);
   // The reader sits on top of the preview: #read=<id>&at=<href or page>. Back returns to the preview.
-  const openReader = useCallback((id: string, at?: string) => {
+  // It grows out of the book it was opened from (or the last tap), see lib/openTransition.
+  const openReader = useCallback((id: string, at?: string, from?: Element | null) => {
+    markOpenOrigin(from);
     history.pushState({ reader: true }, "", pageHash(at ? { read: id, at } : { read: id }));
     setReading({ id, at: at ?? null });
   }, []);
@@ -399,7 +402,8 @@ export function App() {
   // What clicking a book does, wherever it is (shelf, grid): details, or the reader, if it can be opened here.
   const showDetails = useCallback((b: Book) => (available(b) ? openDetails(b) : needsConnection()), [available, openDetails, needsConnection]);
   const readBook = useCallback(
-    (b: Book) => (!available(b) ? needsConnection() : READABLE.has(b.format) ? openReader(b.id) : void window.open(api.fileUrl(b.id), "_blank", "noopener")),
+    (b: Book, from?: Element | null) =>
+      !available(b) ? needsConnection() : READABLE.has(b.format) ? openReader(b.id, undefined, from) : void window.open(api.fileUrl(b.id), "_blank", "noopener"),
     [available, needsConnection, openReader],
   );
   const filters = (

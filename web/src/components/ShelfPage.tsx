@@ -42,7 +42,7 @@ interface Props {
   filtering: boolean;
   onBack: () => void;
   onDetails: (book: Book) => void;
-  onRead: (book: Book) => void;
+  onRead: (book: Book, from?: Element | null) => void;
   onMove?: (drop: BookDrop) => void;
   available: (book: Book) => boolean;
   selecting: boolean;
