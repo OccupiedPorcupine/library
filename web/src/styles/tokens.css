@@ -18,7 +18,7 @@
   /* Ink */
   --ink: #17191e;
   --ink-soft: #4a4d55;
-  --ink-faint: #8a8d94;
+  --ink-faint: #696b70; /* darkened from #8a8d94 for 4.5:1 on every surface */
   --accent: #1d2b44;
   --accent-ink: #ffffff;
   --danger: #a8402f;
@@ -130,7 +130,7 @@
     --hairline-strong: rgba(235, 238, 245, 0.16);
     --ink: #eceae6;
     --ink-soft: #b4b2ad;
-    --ink-faint: #7c7b78;
+    --ink-faint: #8d8c8a;
     --accent: #e9e4d8;
     --accent-ink: #15171b;
     --danger: #e58b7b;
@@ -168,7 +168,7 @@
   --hairline-strong: rgba(235, 238, 245, 0.16);
   --ink: #eceae6;
   --ink-soft: #b4b2ad;
-  --ink-faint: #7c7b78;
+  --ink-faint: #8d8c8a;
   --accent: #e9e4d8;
   --accent-ink: #15171b;
   --danger: #e58b7b;
