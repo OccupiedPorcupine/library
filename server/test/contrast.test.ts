@@ -30,8 +30,8 @@ function vars(body: string): Map<string, string> {
   return out;
 }
 
-const light = vars(block(/^:root\s*\{/m));
-const darkOwn = vars(block(/^:root\[data-theme="dark"\]\s*\{/m));
+const light = vars(block(/^:root,\s*\[data-theme-scope="light"\]\s*\{/m));
+const darkOwn = vars(block(/^:root\[data-theme="dark"\],\s*\[data-theme-scope="dark"\]\s*\{/m));
 const darkMedia = vars(block(/:root:not\(\[data-theme="light"\]\)\s*\{/m));
 const dark = new Map([...light, ...darkOwn]);
 

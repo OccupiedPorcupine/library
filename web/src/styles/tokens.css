@@ -2,8 +2,11 @@
  * Porcelain gallery design tokens (#19).
  * Light: a white gallery under a skylight. Dark: the same room after hours,
  * each shelf under its own warm spotlight. No textures, only colour, gradient and shadow.
+ *
+ * [data-theme-scope] applies a theme to one part of the page only (the styleguide shows both side by side).
  */
-:root {
+:root,
+[data-theme-scope="light"] {
   color-scheme: light;
 
   /* Surfaces */
@@ -160,7 +163,8 @@
   }
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+[data-theme-scope="dark"] {
   color-scheme: dark;
   --wall: #15171b;
   --wall-top: #1d2026;
@@ -198,7 +202,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root {
+  :root,
+  [data-theme-scope] {
     --fast: 0ms;
     --med: 0ms;
   }
