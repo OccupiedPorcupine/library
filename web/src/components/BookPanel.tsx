@@ -527,7 +527,7 @@ function OpenCover({ book, onRead }: { book: BookDetail; onRead: () => void }) {
   const art = book.coverUrl ? (
     <img src={book.coverUrl} alt="" />
   ) : (
-    <span className="panel__plain" style={{ background: book.spineColor, color: light ? "#24211c" : "#f5f1e8" }}>
+    <span className="panel__plain" style={{ background: book.spineColor, color: light ? "var(--spine-ink-on-light)" : "var(--spine-ink-on-dark)" }}>
       <span className="tape__kicker">{book.format.toUpperCase()}</span>
       <span className="tape__ptitle">{book.title}</span>
       {book.author && <span className="tape__pauthor">{book.author}</span>}
@@ -562,7 +562,7 @@ function Cover({
   const art = book.coverUrl ? (
         <img src={book.coverUrl} alt={`Cover of ${book.title}`} />
       ) : (
-        <span className="panel__plain" style={{ background: book.spineColor, color: light ? "#24211c" : "#f5f1e8" }}>
+        <span className="panel__plain" style={{ background: book.spineColor, color: light ? "var(--spine-ink-on-light)" : "var(--spine-ink-on-dark)" }}>
           <span className="tape__kicker">{book.format.toUpperCase()}</span>
           <span className="tape__ptitle">{book.title}</span>
           {book.author && <span className="tape__pauthor">{book.author}</span>}

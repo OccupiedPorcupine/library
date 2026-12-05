@@ -35,7 +35,7 @@ export const BookTape = memo(function BookTape({ book, index, geo, selected, kep
   const light = isLight(book.spineColor);
   const style = {
     "--bg": book.spineColor,
-    "--fg": light ? "#24211c" : "#f5f1e8",
+    "--fg": light ? "var(--spine-ink-on-light)" : "var(--spine-ink-on-dark)",
     "--ws": `${geo.ws}px`,
     "--hh": geo.hh,
     "--ts": `${geo.ts}px`,
