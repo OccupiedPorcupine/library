@@ -3783,3 +3783,210 @@ button.toc__row:focus-visible .toc__go {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---------- Single-shelf page (#9): "View all" opens one shelf, as a 3D shelf or a grid ---------- */
+.spage {
+  padding-top: 22px;
+}
+.spage__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -6px;
+  padding: 6px 10px 6px 6px;
+  border-radius: var(--radius-pill);
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.spage__back:hover {
+  color: var(--ink);
+  background: var(--surface-inset);
+}
+.spage__head {
+  padding: 18px 0 20px;
+}
+.spage__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(34px, 5vw, 56px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+.spage__sub {
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+}
+.spage__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 18px;
+}
+.spage__bar .filters {
+  justify-content: flex-start;
+  margin: 0;
+}
+.spage__shelf {
+  padding-top: 8px;
+}
+
+/* Shelf / grid toggle: a small segmented control. */
+.seg {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  margin-left: auto;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+  box-shadow: var(--highlight-top);
+}
+.seg__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.seg__btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+}
+
+/* Grid view: covers with title, author and progress. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 28px 22px;
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+}
+.grid__item {
+  /* Off-screen cards skip layout and paint: hundreds of books scroll like a few. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 330px;
+}
+.gcard {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gcard:disabled {
+  cursor: default;
+}
+.gcard__cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  margin-bottom: 8px;
+  border-radius: 3px 5px 5px 3px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: var(--shadow-2), inset 3px 0 4px -2px rgba(0, 0, 0, 0.25);
+  transition: transform var(--fast) var(--ease);
+}
+.gcard:hover .gcard__cover {
+  transform: translateY(-3px);
+}
+.gcard__cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gcard__plain {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  height: 100%;
+  padding: 14px 12px;
+}
+.gcard__kicker {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  opacity: 0.7;
+}
+.gcard__ptitle {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.gcard__title {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.gcard__author {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gcard__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.gcard__progress .meter {
+  width: 40px;
+  flex: none;
+}
+.gcard.is-unavailable {
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+.gcard.is-selected .gcard__cover {
+  box-shadow: inset 0 0 0 3px var(--glow), 0 0 16px var(--glow);
+}
+@media (max-width: 720px) {
+  .spage {
+    padding-top: 12px;
+  }
+  .spage__head {
+    padding: 10px 0 14px;
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(102px, 1fr));
+    gap: 22px 14px;
+  }
+  .grid__item {
+    contain-intrinsic-size: auto 250px;
+  }
+  .gcard__title,
+  .gcard__ptitle {
+    font-size: 14px;
+  }
+}
