@@ -171,7 +171,7 @@ input {
   background: var(--surface-inset);
   border: 1px solid var(--hairline);
   color: var(--ink-faint);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--inset-shadow);
 }
 .search {
   min-width: 0;
@@ -286,7 +286,7 @@ input {
   height: calc(100% - 8px);
   border-radius: var(--radius-pill);
   background: var(--ink);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-pressed);
   transition:
     transform 500ms cubic-bezier(0.22, 0.8, 0.2, 1),
     width 500ms cubic-bezier(0.22, 0.8, 0.2, 1);
@@ -554,9 +554,7 @@ input {
   transform: translateZ(calc(var(--dd) / 2));
   background: var(--bg);
   color: var(--fg);
-  box-shadow:
-    inset 2px 0 2px -1px rgba(255, 255, 255, 0.22),
-    inset -3px 0 4px -2px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--spine-bevel);
 }
 .tape__spine::before {
   /* Rounded cloth spine, lit from above. Fades out as the book turns away. */
@@ -564,9 +562,7 @@ input {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background:
-    linear-gradient(90deg, rgba(0, 0, 0, 0.22), rgba(255, 255, 255, 0.09) 30%, transparent 60%, rgba(0, 0, 0, 0.18)),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.08), transparent 30%, rgba(0, 0, 0, 0.08));
+  background: var(--spine-sheen);
   opacity: calc(1 - var(--sshade, 0));
 }
 .tape__spine::after {
@@ -574,7 +570,7 @@ input {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: rgb(0 0 0 / var(--sshade, 0));
+  background: rgb(var(--turn-shade) / var(--sshade, 0));
 }
 .tape:hover .tape__spine {
   filter: brightness(1.07);
@@ -626,7 +622,7 @@ input {
   border-radius: 1px 4px 4px 1px;
   transform: rotateY(90deg) translateZ(calc(var(--ws) / 2));
   background: var(--bg);
-  box-shadow: 0 26px 40px -18px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--cover-cast);
 }
 .tape__cover img {
   display: block;
@@ -639,7 +635,7 @@ input {
   left: calc((var(--ws) - var(--dd)) / 2);
   width: var(--dd);
   transform: rotateY(-90deg) translateZ(calc(var(--ws) / 2));
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0.3)), var(--bg);
+  background: var(--back-shade), var(--bg);
 }
 .tape__top {
   /* The page block, catching the light from above. */
@@ -649,7 +645,7 @@ input {
   height: var(--dd);
   transform-origin: 50% 0;
   transform: translateZ(calc(var(--dd) / 2)) rotateX(-90deg);
-  background: repeating-linear-gradient(90deg, #f7f4ec 0 1px, #e6e1d5 1px 2px);
+  background: var(--page-edge);
   box-shadow:
     inset 3px 0 0 var(--bg),
     inset -3px 0 0 var(--bg),
@@ -661,8 +657,8 @@ input {
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.12) 4%, transparent 10%, transparent 88%, rgba(0, 0, 0, 0.08)),
-    rgb(0 0 0 / var(--shade, 0.5));
+    var(--spine-hinge),
+    rgb(var(--turn-shade) / var(--shade, 0.5));
 }
 .tape__plain {
   position: absolute;
@@ -1089,8 +1085,8 @@ input {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  background: var(--knob);
+  box-shadow: var(--shadow-knob);
   transition: transform var(--med) var(--ease);
 }
 .switch:checked {
@@ -1187,19 +1183,14 @@ input {
   overflow: hidden;
   background: var(--surface-inset);
   /* A book standing on the porcelain: tight contact shadow plus a soft fall-off below. */
-  box-shadow:
-    0 1px 1px rgba(0, 0, 0, 0.12),
-    0 10px 18px -6px rgba(25, 28, 35, 0.35),
-    0 26px 40px -18px rgba(25, 28, 35, 0.35);
+  box-shadow: var(--cover-stand);
 }
 .panel__cover::after {
   /* Spine hinge and a sheen from the skylight. */
   content: "";
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(90deg, rgba(0, 0, 0, 0.18) 0, rgba(255, 255, 255, 0.12) 3px, rgba(0, 0, 0, 0.06) 6px, transparent 12px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.16), transparent 40%);
+  background: var(--cover-sheen);
   pointer-events: none;
 }
 .panel__cover img {
@@ -1229,8 +1220,8 @@ input {
   z-index: 1;
   padding: 6px 0;
   border-radius: var(--radius-s);
-  background: rgba(20, 22, 26, 0.72);
-  color: #fff;
+  background: var(--overlay);
+  color: var(--overlay-ink);
   font-size: 12px;
   font-weight: 550;
   text-align: center;
@@ -1537,7 +1528,7 @@ a.toc__row:hover {
   border-radius: var(--radius-m);
   border: 1px solid var(--hairline-strong);
   background: var(--surface);
-  box-shadow: inset 0 1px 2px rgba(25, 28, 35, 0.06);
+  box-shadow: var(--inset-shadow);
   font-size: 14px;
   color: var(--ink);
 }
@@ -1554,15 +1545,7 @@ textarea.field__input {
 .edit__error {
   margin: 14px 0 0;
   font-size: 13px;
-  color: #b3261e;
-}
-:root[data-theme="dark"] .edit__error {
-  color: #f2b8b5;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .edit__error {
-    color: #f2b8b5;
-  }
+  color: var(--danger);
 }
 .edit__actions {
   position: sticky;
@@ -2017,7 +2000,7 @@ button.toc__row:focus-visible .toc__go {
 
 .btn--danger {
   background: var(--danger);
-  color: var(--surface-raised);
+  color: var(--danger-ink);
   border-color: transparent;
 }
 
@@ -2952,7 +2935,7 @@ button.toc__row:focus-visible .toc__go {
   background: var(--hairline);
 }
 .reader__search-list mark {
-  background: rgba(255, 183, 30, 0.45);
+  background: var(--mark-search);
   color: var(--ink);
   border-radius: 2px;
 }
@@ -3419,8 +3402,8 @@ button.toc__row:focus-visible .toc__go {
   bottom: 2px;
   padding: 0 4px;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  background: var(--overlay);
+  color: var(--overlay-ink);
   font-size: 10px;
   line-height: 14px;
   font-variant-numeric: tabular-nums;
@@ -3521,7 +3504,7 @@ button.toc__row:focus-visible .toc__go {
   font-size: 0.95em;
 }
 .texthit mark {
-  background: rgba(255, 196, 0, 0.4);
+  background: var(--mark-search);
   color: inherit;
 }
 
@@ -3593,7 +3576,7 @@ button.toc__row:focus-visible .toc__go {
   color: inherit;
 }
 .reader__goto input[aria-invalid="true"] {
-  border-color: #c0392b;
+  border-color: var(--danger);
 }
 
 /* Page numbers in the book panel (#76). */
@@ -3666,8 +3649,8 @@ button.toc__row:focus-visible .toc__go {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  background: var(--knob);
+  box-shadow: var(--shadow-knob);
   transition: transform 160ms;
 }
 .keep__switch[aria-checked="true"] .keep__knob {
@@ -3693,7 +3676,7 @@ button.toc__row:focus-visible .toc__go {
   line-height: 1.4;
 }
 .keep__error {
-  color: #b3261e;
+  color: var(--danger);
 }
 .keep__warn {
   color: var(--ink-soft);
@@ -3706,7 +3689,7 @@ button.toc__row:focus-visible .toc__go {
   height: 18px;
   border-radius: 50%;
   background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.5l2.7 2.7L13 6.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-knob);
 }
 
 /* Offline (#13) */
@@ -3726,7 +3709,7 @@ button.toc__row:focus-visible .toc__go {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #c98a1b;
+  background: var(--warn);
 }
 .offline-badge.is-sending .offline-badge__dot {
   background: var(--accent);
@@ -3882,7 +3865,7 @@ button.toc__row:focus-visible .toc__go {
 .seg__btn[aria-pressed="true"] {
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-pressed);
 }
 
 /* Grid view: covers with title, author and progress. */
@@ -3923,7 +3906,7 @@ button.toc__row:focus-visible .toc__go {
   overflow: hidden;
   background: var(--bg);
   color: var(--fg);
-  box-shadow: var(--shadow-2), inset 3px 0 4px -2px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-2), var(--cover-bevel);
   transition: transform var(--fast) var(--ease);
 }
 .gcard:hover .gcard__cover {
