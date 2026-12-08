@@ -68,5 +68,7 @@ A small service worker keeps the app shell, so the app starts quickly and still 
 ## Docs
 
 - [Hosting runbook](docs/hosting.md)
+- [Deploy guide](docs/deploy.md) and [storage options](docs/storage.md)
 - [Performance budget](docs/performance.md)
 - [Concept art](docs/concepts/)
+- **Styleguide:** every design token and base component in light and dark mode, in the app at `#styleguide` (or **Styleguide** in Settings). Screenshots: [tokens](docs/screenshots/styleguide-tokens.png), [components](docs/screenshots/styleguide-components.png).
