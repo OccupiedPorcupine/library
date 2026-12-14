@@ -6,3 +6,27 @@ data
 .env
 *.tsbuildinfo
 docs
+
+# Secrets (same list as .gitignore). The build stage runs COPY . ., so anything not listed here
+# is copied into it on a local `docker compose -f docker-compose.build.yml` build.
+.env.*
+**/*.pem
+**/*.key
+**/*.crt
+**/*.p12
+**/*.pfx
+**/*credentials*.json
+.cloudflared
+cloudflared*.json
+tailscale
+*.tsauthkey
+
+# Local databases, logs and tool folders (Claude Code worktrees hold whole copies of the repo)
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/*.log
+**/.DS_Store
+.claude
+.playwright-mcp
