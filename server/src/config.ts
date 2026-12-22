@@ -65,6 +65,12 @@ export const config = {
   maxUploadBytes: Number(env("MAX_UPLOAD_MB", "1024")) * 1024 * 1024,
   /** Look for new files in storage this often (#3); 0 turns the periodic scan off. */
   scanIntervalMinutes: Math.max(0, Number(env("SCAN_INTERVAL_MINUTES", "30"))) || 0,
+  /** Scan storage after every upload, through the app or into the storage folder (#105). */
+  autoSync: env("AUTO_SYNC", "true") === "true",
+  /** How long uploads and copies must be quiet before that scan. */
+  syncDelayMs: 3000,
+  /** A file changed more recently than this may still be being copied: a scan checks it twice. */
+  scanSettleMs: 2000,
   storage: {
     driver: env("STORAGE_DRIVER", "local") as "local" | "s3",
     localPath: path.resolve(env("LOCAL_STORAGE_PATH", path.join(dataDir, "books"))),

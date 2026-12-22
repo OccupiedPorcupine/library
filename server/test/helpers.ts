@@ -23,6 +23,9 @@ export function testConfig(): Config {
     previews: { dir: path.join(dir, "previews"), maxBytes: 64 * 1024 * 1024 },
     maxUploadBytes: 50 * 1024 * 1024,
     scanIntervalMinutes: 0,
+    autoSync: false,
+    syncDelayMs: 50,
+    scanSettleMs: 0,
     storage: { driver: "local", localPath: path.join(dir, "books"), s3: {} as Config["storage"]["s3"] },
   };
 }

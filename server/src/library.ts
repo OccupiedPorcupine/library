@@ -162,6 +162,8 @@ export interface LibraryOptions {
   aiAutoShelve?: boolean;
   /** Run the background pass after uploads (off in tests, which call the steps directly). */
   background?: boolean;
+  /** Files changed more recently than this are checked again before a scan imports them (default: not). */
+  scanSettleMs?: number;
   /** First wait before retrying Google Books lookups that were rate limited; doubles up to an hour. Default 1 minute. */
   googleRetryMs?: number;
   /** Called for every newly indexed book (the per-book background job picks it up, #69). */
@@ -179,6 +181,8 @@ export interface ScanResult {
   rejected: { file: string; reason: string }[];
   /** Files that couldn't be read this time; they are tried again on the next scan. */
   errors: { file: string; reason: string }[];
+  /** How many files were still being copied in; the next scan takes them. */
+  copying?: number;
 }
 
 /** "Recently added" covers this many days. */
@@ -322,6 +326,24 @@ export class Library {
     return this.scanning;
   }
 
+  /** A scan that starts from now: it waits for one in progress, which may already be past a new file. */
+  async scanAgain(): Promise<ScanResult> {
+    await this.scanning?.catch(() => {});
+    return this.scan();
+  }
+
+  /** Whether a file is still being written: it changed just now, and changes again while we wait. */
+  private async stillCopying(obj: { key: string; size: number; mtimeMs?: number }): Promise<boolean> {
+    const settleMs = this.opts.scanSettleMs ?? 0;
+    if (!settleMs || obj.mtimeMs === undefined) return false;
+    // Only the time left is waited out, so a batch of fresh files costs one wait, not one each.
+    const left = Math.min(settleMs, obj.mtimeMs + settleMs - Date.now());
+    if (left <= 0) return false;
+    await new Promise((r) => setTimeout(r, left));
+    const now = await this.storage.head(obj.key);
+    return !now || now.size !== obj.size || now.mtimeMs !== obj.mtimeMs;
+  }
+
   private async runScan(): Promise<ScanResult> {
     const known = new Set(
       (this.db.prepare("SELECT file_key FROM books").all() as { file_key: string }[]).map((r) => r.file_key),
@@ -348,9 +370,16 @@ export class Library {
         }
       }
       try {
-        const data = await readAll((await this.storage.get(obj.key)).stream);
         // Still being copied in: leave it for the next scan.
-        if (data.length !== obj.size) continue;
+        if (await this.stillCopying(obj)) {
+          result.copying = (result.copying ?? 0) + 1;
+          continue;
+        }
+        const data = await readAll((await this.storage.get(obj.key)).stream);
+        if (data.length !== obj.size) {
+          result.copying = (result.copying ?? 0) + 1;
+          continue;
+        }
         const hash = crypto.createHash("sha256").update(data).digest("hex");
         if (hashKnown.get(hash)) {
           this.scanSeen.set(obj.key, { size: obj.size, hash });

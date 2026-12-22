@@ -53,8 +53,8 @@ export class LocalStorage implements Storage {
 
   async head(key: string) {
     try {
-      const { size } = await fsp.stat(this.resolve(key));
-      return { size };
+      const { size, mtimeMs } = await fsp.stat(this.resolve(key));
+      return { size, mtimeMs };
     } catch {
       return null;
     }
@@ -64,7 +64,7 @@ export class LocalStorage implements Storage {
     await fsp.rm(this.resolve(key), { force: true });
   }
 
-  async *list(prefix = ""): AsyncIterable<{ key: string; size: number }> {
+  async *list(prefix = ""): AsyncIterable<{ key: string; size: number; mtimeMs: number }> {
     const start = this.resolve(prefix || ".");
     let entries: fs.Dirent[];
     try {
@@ -76,7 +76,55 @@ export class LocalStorage implements Storage {
       if (e.name.startsWith(".")) continue;
       const key = path.posix.join(prefix, e.name);
       if (e.isDirectory()) yield* this.list(key);
-      else if (e.isFile()) yield { key, size: (await fsp.stat(this.resolve(key))).size };
+      else if (e.isFile()) {
+        const { size, mtimeMs } = await fsp.stat(this.resolve(key));
+        yield { key, size, mtimeMs };
+      }
     }
+  }
+
+  /**
+   * One watcher per folder, since recursive watching gives up on the first folder it can't read
+   * (lost+found on a mounted disk). Covers and hidden or half-written files are ours: ignored.
+   */
+  watch(onChange: () => void): () => void {
+    const watchers = new Map<string, fs.FSWatcher>();
+    let stopped = false;
+    const drop = (dir: string) => {
+      watchers.get(dir)?.close();
+      watchers.delete(dir);
+    };
+    const add = async (dir: string): Promise<void> => {
+      if (stopped || watchers.has(dir) || dir === path.join(this.root, "covers")) return;
+      try {
+        const w = fs.watch(dir, { persistent: false }, (_event, name) => {
+          if (name && (name.startsWith(".") || name.endsWith(".part"))) return;
+          onChange();
+          if (name) void addIfDir(path.join(dir, name));
+        });
+        w.on("error", () => drop(dir));
+        watchers.set(dir, w);
+        for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
+          if (e.isDirectory() && !e.name.startsWith(".")) await add(path.join(dir, e.name));
+        }
+      } catch {
+        // Not readable, or gone again: the periodic scan covers what it can.
+        drop(dir);
+      }
+    };
+    const addIfDir = async (full: string) => {
+      const stat = await fsp.stat(full).catch(() => null);
+      if (!stat) drop(full);
+      else if (stat.isDirectory() && !watchers.has(full)) {
+        await add(full);
+        // Files may have landed in the new folder before it was being watched.
+        if (!stopped) onChange();
+      }
+    };
+    void add(this.root);
+    return () => {
+      stopped = true;
+      for (const dir of [...watchers.keys()]) drop(dir);
+    };
   }
 }
