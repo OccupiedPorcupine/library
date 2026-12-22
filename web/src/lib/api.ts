@@ -31,6 +31,8 @@ export interface ScanResult {
   rejected: { file: string; reason: string }[];
   /** Files that couldn't be read this time. */
   errors: { file: string; reason: string }[];
+  /** How many files were still being copied in; they are added once the copy is done. */
+  copying?: number;
 }
 
 export interface TocEntry {

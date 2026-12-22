@@ -4,6 +4,7 @@ import { useOnline } from "./lib/online";
 import { useKept } from "./lib/useDevice";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { uploads } from "./lib/uploads";
+import { syncMessage } from "./lib/sync";
 import { NoteList, noteTarget } from "./components/NoteList";
 import { TextHits } from "./components/TextHits";
 import type { NoteHit, TextHit } from "./lib/api";
@@ -209,6 +210,29 @@ export function App() {
     later.current = [8000, 20000, 45000].map((ms) => window.setTimeout(() => void load(), ms));
   }, [load]);
   useEffect(() => () => later.current.forEach(clearTimeout), []);
+
+  /** New books arrived by a sync: show them, and again once covers and shelves have settled. */
+  const onScanned = useCallback(
+    (added: number) => {
+      void load();
+      if (added) refreshSoon();
+    },
+    [load, refreshSoon],
+  );
+  // The Sync button (#105). The server also syncs by itself after every upload.
+  const [syncing, setSyncing] = useState(false);
+  const sync = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const r = await api.scanLibrary();
+      setToast(syncMessage(r));
+      onScanned(r.imported);
+    } catch (e) {
+      setToast(`Couldn’t sync: ${(e as Error).message}`);
+    } finally {
+      setSyncing(false);
+    }
+  }, [onScanned]);
 
   const [sorting, setSorting] = useState(false);
   const sortWithAi = useCallback(async () => {
@@ -447,11 +471,7 @@ export function App() {
 
   return (
     <div className={`app${data?.ai ? " has-chat" : ""}`}>
-      <TopBar query={query} onQuery={setQuery} onUpload={upload} onNotes={() => setNotesOpen(true)} onScanned={(added) => {
-          void load();
-          if (added) refreshSoon();
-        }}
-      />
+      <TopBar query={query} onQuery={setQuery} onUpload={upload} onNotes={() => setNotesOpen(true)} onScanned={onScanned} onSync={() => void sync()} syncing={syncing} />
 
       <main className="main">
         {styleguide && (
@@ -657,6 +677,8 @@ function TopBar({
   onUpload,
   onNotes,
   onScanned,
+  onSync,
+  syncing,
 }: {
   query: string;
   onQuery: (q: string) => void;
@@ -664,6 +686,8 @@ function TopBar({
   onNotes: () => void;
   /** A storage scan from settings finished, having added this many books. */
   onScanned: (added: number) => void;
+  onSync: () => void;
+  syncing: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   return (
@@ -688,6 +712,11 @@ function TopBar({
           </svg>
         </button>
         <OfflineBadge />
+        <button type="button" className="icon-btn" onClick={onSync} disabled={syncing} aria-busy={syncing} aria-label={syncing ? "Syncing" : "Sync library"} title="Sync: look for new files in storage">
+          <svg className={syncing ? "spin" : undefined} width="16" height="16" viewBox="0 0 16 16" aria-hidden>
+            <path d="M13.2 6.6A5.4 5.4 0 0 0 3.5 5M2.8 9.4A5.4 5.4 0 0 0 12.5 11M3.2 2.2V5.2h3M12.8 13.8v-3h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
         <SettingsMenu onScanned={onScanned} />
         <button type="button" className="btn btn--primary btn--add" onClick={() => fileRef.current?.click()} aria-label="Add books">
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>

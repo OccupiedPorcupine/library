@@ -44,15 +44,16 @@ function StorageScan({ onScanned }: { onScanned?: (imported: number) => void }) 
   return (
     <div className="settings__scan">
       <p className="settings__label">Library files</p>
-      <span className="switch-row__hint">New files in the storage folder are added automatically from time to time.</span>
+      <span className="switch-row__hint">Uploads and new files in the storage folder are synced automatically.</span>
       <Button disabled={busy} onClick={() => void scan()}>
-        {busy ? "Scanning…" : "Scan storage now"}
+        {busy ? "Syncing…" : "Sync now"}
       </Button>
-      {error && <p className="settings__warn">Couldn’t scan: {error}</p>}
+      {error && <p className="settings__warn">Couldn’t sync: {error}</p>}
       {result && (
         <p className="settings__warn" role="status">
           {[
             result.imported ? `Added ${plural(result.imported, "book")}` : "No new books",
+            result.copying && `${plural(result.copying, "file")} still copying`,
             result.skipped && `${result.skipped} already in the library`,
             result.rejected.length && `${result.rejected.length} can’t be imported`,
             result.errors.length && `${plural(result.errors.length, "file")} couldn’t be read`,
