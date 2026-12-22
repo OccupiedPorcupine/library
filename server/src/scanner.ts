@@ -18,6 +18,33 @@ export interface PeriodicScan {
   stop(): Promise<void>;
 }
 
+/** Logs what scans find, without repeating itself while nothing changes. */
+export function reportScans(log: ScanLog) {
+  /** Files already reported as not importable, with the reason, so each is logged once. */
+  let reported = new Set<string>();
+  let lastProblem = "";
+  return {
+    done(r: ScanResult) {
+      if (r.imported) log.info(`scan: imported ${r.imported} new book${r.imported === 1 ? "" : "s"}`);
+      const now = new Set<string>();
+      for (const x of r.rejected) {
+        const key = `${x.file}\n${x.reason}`;
+        now.add(key);
+        if (!reported.has(key)) log.warn(`scan: skipped ${x.file}: ${x.reason}`);
+      }
+      reported = now;
+      const problem = r.errors.map((e) => `${e.file}: ${e.reason}`).join("; ");
+      if (problem && problem !== lastProblem) log.warn(`scan: couldn't read ${r.errors.length} file(s), will retry: ${problem}`);
+      lastProblem = problem;
+    },
+    failed(e: Error) {
+      const problem = `scan failed: ${e.message}`;
+      if (problem !== lastProblem) log.warn(problem);
+      lastProblem = problem;
+    },
+  };
+}
+
 export function startPeriodicScan(
   scan: () => Promise<ScanResult>,
   opts: { intervalMs: number; firstDelayMs?: number; log: ScanLog },
@@ -25,33 +52,12 @@ export function startPeriodicScan(
   let timer: ReturnType<typeof setTimeout> | null = null;
   let running: Promise<void> | null = null;
   let stopped = false;
-  /** Files already reported as not importable, with the reason, so each is logged once. */
-  let reported = new Set<string>();
-  let lastProblem = "";
-
-  const report = (r: ScanResult) => {
-    if (r.imported) opts.log.info(`scan: imported ${r.imported} new book${r.imported === 1 ? "" : "s"}`);
-    const now = new Set<string>();
-    for (const x of r.rejected) {
-      const key = `${x.file}\n${x.reason}`;
-      now.add(key);
-      if (!reported.has(key)) opts.log.warn(`scan: skipped ${x.file}: ${x.reason}`);
-    }
-    reported = now;
-    const problem = r.errors.map((e) => `${e.file}: ${e.reason}`).join("; ");
-    if (problem && problem !== lastProblem) opts.log.warn(`scan: couldn't read ${r.errors.length} file(s), will retry: ${problem}`);
-    lastProblem = problem;
-  };
+  const reporter = reportScans(opts.log);
 
   const tick = () => {
     timer = null;
     running = scan()
-      .then(report)
-      .catch((e: Error) => {
-        const problem = `scan failed: ${e.message}`;
-        if (problem !== lastProblem) opts.log.warn(problem);
-        lastProblem = problem;
-      })
+      .then(reporter.done, reporter.failed)
       .finally(() => {
         running = null;
         schedule(opts.intervalMs);

@@ -21,6 +21,7 @@ import { PreviewService, registerPreviewService } from "./previews.js";
 import { registerLabelRoutes } from "./pageLabels.js";
 import { registerPrefsRoutes } from "./prefs.js";
 import { startPeriodicScan, type PeriodicScan } from "./scanner.js";
+import { startSyncer, type Syncer } from "./syncer.js";
 
 export async function buildApp(
   config: Config,
@@ -52,18 +53,24 @@ export async function buildApp(
     ai: { ...config.openai, fetch: opts.fetch },
     aiAutoShelve: config.aiAutoShelve,
     background: opts.background,
+    scanSettleMs: config.scanSettleMs,
     log: (msg, err) => app.log.warn({ err }, msg),
   });
   // Periodic scan for files put into storage without an upload (#3); off in tests and with SCAN_INTERVAL_MINUTES=0.
   let scanner: PeriodicScan | null = null;
+  // Scans soon after every upload (#105); off with AUTO_SYNC=false.
+  let syncer: Syncer | null = null;
+  let unwatch: (() => void) | undefined;
   app.addHook("onClose", async () => {
-    const scanning = scanner?.stop();
+    unwatch?.();
+    const scanning = Promise.all([scanner?.stop(), syncer?.stop()]);
     await jobs.close();
     await previews.close();
     library.close();
     await scanning;
     db.close();
   });
+  const scanLog = { info: (m: string) => app.log.info(m), warn: (m: string) => app.log.warn(m) };
   app.addHook("onReady", async () => {
     void library.resumeQueue().catch((e) => app.log.error(e));
     if (opts.background !== false) jobs.resume();
@@ -73,8 +80,12 @@ export async function buildApp(
         intervalMs,
         // The first look shortly after startup, so files added while the server was down show up.
         firstDelayMs: Math.min(15_000, intervalMs),
-        log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+        log: scanLog,
       });
+    }
+    if (opts.background !== false && config.autoSync) {
+      syncer = startSyncer(() => library.scanAgain(), { delayMs: config.syncDelayMs, log: scanLog });
+      unwatch = storage.watch?.(() => syncer?.poke());
     }
   });
 
@@ -120,6 +131,8 @@ export async function buildApp(
         results.push({ file: part.filename, error: (e as Error).message, status });
       }
     }
+    // Every upload is followed by a sync, which also picks up files put into storage meanwhile.
+    if (results.some((r) => !("error" in r))) syncer?.poke();
     const first = results[0];
     if (first && "error" in first && results.every((r) => "error" in r)) return reply.status(first.status).send({ error: first.error, results });
     return { results };

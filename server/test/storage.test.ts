@@ -22,7 +22,7 @@ async function read(stream: NodeJS.ReadableStream): Promise<Buffer> {
 
 async function listed(s: Storage, prefix?: string) {
   const out: { key: string; size: number }[] = [];
-  for await (const o of s.list(prefix)) out.push(o);
+  for await (const o of s.list(prefix)) out.push({ key: o.key, size: o.size });
   return out.sort((a, b) => a.key.localeCompare(b.key));
 }
 
@@ -84,7 +84,7 @@ function suite(name: string, make: () => Promise<Storage>, skip?: string) {
     const s = await make();
     assert.equal(await s.head(key("missing.bin")), null);
     await s.put(key("head.bin"), data);
-    assert.deepEqual(await s.head(key("head.bin")), { size: data.length });
+    assert.equal((await s.head(key("head.bin")))?.size, data.length);
     await s.delete(key("head.bin"));
     assert.equal(await s.head(key("head.bin")), null);
   });

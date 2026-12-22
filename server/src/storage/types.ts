@@ -25,8 +25,13 @@ export interface Storage {
   /** Optional: stores a local file without loading it into memory (replacing any existing object). */
   putFile?(key: string, filePath: string, contentType?: string): Promise<void>;
   get(key: string, range?: ByteRange): Promise<StoredObject>;
-  head(key: string): Promise<{ size: number } | null>;
+  head(key: string): Promise<{ size: number; mtimeMs?: number } | null>;
   delete(key: string): Promise<void>;
   /** Recursively lists keys under a prefix. */
-  list(prefix?: string): AsyncIterable<{ key: string; size: number }>;
+  list(prefix?: string): AsyncIterable<{ key: string; size: number; mtimeMs?: number }>;
+  /**
+   * Optional: calls back when files are added or changed, until the returned function is called.
+   * Best effort: changes made on another machine (a NAS share) may go unnoticed.
+   */
+  watch?(onChange: () => void): () => void;
 }
