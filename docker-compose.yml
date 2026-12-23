@@ -17,3 +17,34 @@ services:
     # Bound to localhost only: expose it on the tailnet with `tailscale serve` (see docs/deploy.md).
     ports:
       - "127.0.0.1:8080:8080"
+    # "convert" reaches the optional converter below; "default" is the app's usual network.
+    networks: [default, convert]
+
+  # Optional converter (#15): Calibre's ebook-convert, for DOCX, RTF, DJVU, old MOBI and more. Not started
+  # unless asked for: `docker compose --profile converter up -d --build`, with CONVERTER_URL=http://converter:8080
+  # in .env (see docs/conversion.md). It converts untrusted files, so it gets no volumes, no internet, a
+  # read-only filesystem and no capabilities: all it sees is the book the app posts to it.
+  converter:
+    profiles: ["converter"]
+    build: ./converter
+    image: library-converter:local
+    restart: unless-stopped
+    # Only the limits, never env_file: the converter must not see the app's settings or keys.
+    environment:
+      CONVERT_TIMEOUT_SECONDS: ${CONVERT_TIMEOUT_SECONDS:-300}
+      CONVERT_MAX_INPUT_MB: ${CONVERT_MAX_INPUT_MB:-200}
+      CONVERT_MAX_OUTPUT_MB: ${CONVERT_MAX_OUTPUT_MB:-200}
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+    networks: [convert]
+
+networks:
+  # Internal: the converter can talk to the app and nothing else.
+  convert:
+    internal: true
