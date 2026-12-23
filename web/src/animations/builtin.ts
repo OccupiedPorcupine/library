@@ -5,25 +5,20 @@
  */
 import type { Impls, OpenAnimation, Slot, TurnAnimation } from "./slots";
 
-/** The reader grows out of the book you opened (#9): as big as the book, centred on it, then full size. */
+/** The reader grows out of the book you opened (#9), then settles at full size. */
 const openDefault: OpenAnimation = {
   play(reader, from) {
-    const box = reader.getBoundingClientRect();
-    let dx = 0;
-    let dy = 0;
-    let s = 0.96;
-    if (from && box.width) {
-      // At least a small card, at most most of the screen.
-      s = Math.min(0.7, Math.max(0.12, from.width / box.width, from.height / box.height));
-      dx = from.left + from.width / 2 - (box.left + box.width / 2);
-      dy = from.top + from.height / 2 - (box.top + box.height / 2);
-    }
-    const easing = "cubic-bezier(0.2, 0.75, 0.25, 1)";
+    const b = reader.getBoundingClientRect();
+    // As big as the book (at least a small card) with its centre on the book's centre.
+    const s = from && b.width ? Math.min(0.7, Math.max(0.12, from.width / b.width, from.height / b.height)) : 0.96;
+    const dx = from ? from.x + from.width / 2 - b.x - b.width / 2 : 0;
+    const dy = from ? from.y + from.height / 2 - b.y - b.height / 2 : 0;
+    const easing = "cubic-bezier(.2,.75,.25,1)";
     return reader.animate(
       [
-        { offset: 0, opacity: 0, transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${s.toFixed(3)})`, easing },
+        { opacity: 0, transform: `translate(${dx}px,${dy}px) scale(${s})`, easing },
         { offset: 0.45, opacity: 1, easing },
-        { offset: 1, opacity: 1, transform: "none" },
+        { opacity: 1, transform: "none" },
       ],
       220,
     );
@@ -32,22 +27,14 @@ const openDefault: OpenAnimation = {
 
 /** A plain fade: what reduced motion has always had for opening a book. */
 const openNone: OpenAnimation = {
-  play: (reader) => reader.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" }),
+  play: (reader) => reader.animate({ opacity: [0, 1] }, { duration: 180, easing: "ease-out" }),
 };
 
 /** Pages slide within a chapter (foliate's own), and a new chapter slides in from the side you turned to. */
 const turnDefault: TurnAnimation = {
   slide: true,
   play: (page, { side, chapter }) =>
-    chapter
-      ? page.animate(
-          [
-            { transform: `translateX(${side * 38}%)`, opacity: 0.35 },
-            { transform: "translateX(0)", opacity: 1 },
-          ],
-          { duration: 360, easing: "cubic-bezier(0.22, 0.8, 0.2, 1)" },
-        )
-      : undefined,
+    chapter ? page.animate({ transform: [`translateX(${side * 38}%)`, "none"], opacity: [0.35, 1] }, { duration: 360, easing: "cubic-bezier(.22,.8,.2,1)" }) : undefined,
 };
 
 export const BUILTIN: { [S in Slot]: Record<"default" | "none", Impls[S]> } = {

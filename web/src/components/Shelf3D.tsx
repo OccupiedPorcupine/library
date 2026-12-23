@@ -6,6 +6,7 @@ import { useOnline } from "../lib/online";
 import { useKept } from "../lib/useDevice";
 import { pagesOf, spineWidth, fitSpine, shortAuthor } from "../lib/spine";
 import { BookTape, type TapeGeometry } from "./BookTape";
+import { useShelfAmbience } from "../animations/runtime";
 
 interface Props {
   index: number;
@@ -57,6 +58,8 @@ export function Shelf3D({ index, id, name, books, onDetails, onRead, onMove, sel
   const online = useOnline();
   const stageRef = useRef<HTMLDivElement>(null);
   const booksRef = useRef<HTMLDivElement>(null);
+  // Light or movement around the books, from the shelf animation module (#18); none by default.
+  useShelfAmbience(stageRef);
   // The stage runs the full width of the window, so start from that and skip a reflow once it is measured.
   const [size, setSize] = useState(() => {
     const w = typeof document === "undefined" ? 1000 : document.documentElement.clientWidth;

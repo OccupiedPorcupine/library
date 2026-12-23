@@ -55,10 +55,7 @@ function readPlain<K extends (typeof PLAIN)[number]>(key: K): Prefs[K] {
 const readLocal = (): Prefs => ({
   theme: getTheme(),
   dimByProgress: getDimByProgress(),
-  animOpen: readPlain("animOpen"),
-  animTurn: readPlain("animTurn"),
-  animShelf: readPlain("animShelf"),
-  labs: readPlain("labs"),
+  ...(Object.fromEntries(PLAIN.map((k) => [k, readPlain(k)])) as Pick<Prefs, (typeof PLAIN)[number]>),
 });
 
 function applyLocal<K extends PrefKey>(key: K, value: Prefs[K]) {
