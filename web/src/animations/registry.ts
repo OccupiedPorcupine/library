@@ -14,6 +14,7 @@ const builtin = <S extends Slot>(slot: S, id: "default" | "none") => async () =>
 export const MODULES: AnimationModule[] = [
   { slot: "open", id: "default", name: "Grow from the book", description: "The reader grows out of the book you opened.", load: builtin("open", "default") },
   { slot: "open", id: "none", name: "Off", description: "A plain fade.", load: builtin("open", "none") },
+  { slot: "open", id: "jacket", name: "Dust jacket", description: "The book swings round on its spine and opens to the reader.", load: () => import("./open/jacket") },
 
   { slot: "turn", id: "default", name: "Slide", description: "Pages slide across and follow your finger.", load: builtin("turn", "default") },
   { slot: "turn", id: "none", name: "Off", description: "Pages change at once.", load: builtin("turn", "none") },
