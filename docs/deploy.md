@@ -72,4 +72,4 @@ For a local build: `git pull && docker compose -f docker-compose.yml -f docker-c
 
 Back up `./data/library.db` (shelves, progress, metadata) along with the books folder. Covers are stored next to the books under `covers/` and can be regenerated.
 
-> Login is not built yet (#11). Until then, keep it tailnet-only.
+> The app has its own login. To reach it from outside the tailnet, put Cloudflare Access in front: see [cloudflare.md](cloudflare.md).
