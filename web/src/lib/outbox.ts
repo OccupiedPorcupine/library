@@ -120,6 +120,14 @@ async function send(): Promise<void> {
   if (sent > 0) dispatchEvent(new Event(SYNCED_EVENT));
 }
 
+/** Drops changes to a deleted book that are still waiting (the server would only turn them away). */
+export async function dropBookOps(bookId: string): Promise<void> {
+  for (const o of await dbAll<Queued>("outbox").catch(() => [] as Queued[])) {
+    if ("bookId" in o && o.bookId === bookId) await dbDelete("outbox", o.seq!).catch(() => {});
+  }
+  await refreshCount();
+}
+
 /** Signed in (again): lets the queue run. */
 export function signedIn(): void {
   set({ waitingForSignIn: false });

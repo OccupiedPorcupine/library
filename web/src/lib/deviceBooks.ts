@@ -10,6 +10,8 @@
  * Blocks already read online (the chunk store) are reused, not fetched again.
  */
 import { api, type Book, type BookDetail, type LibraryOverview, type Shelf } from "./api";
+import { uncacheBook } from "./annotationCache";
+import { dropBookOps } from "./outbox";
 import { BLOCK, openBook, removeBook as dropRangeCache } from "./chunkStore";
 import { dbGet, dbPut } from "./deviceDb";
 import { deleteKept, getKept, listKept, putKept, type DeviceCopy, type KeptBook } from "./deviceRecords";
@@ -327,6 +329,17 @@ export async function removeDownload(id: string): Promise<void> {
   await dropRangeCache(id);
   setKept(id, false);
   setDownload(id, null);
+}
+
+/**
+ * The book was deleted from the library: removes everything this device holds for it, the kept copy and
+ * the blocks read online (the range cache), its cached highlights and notes, and changes still queued for it.
+ */
+export async function forgetBook(id: string): Promise<void> {
+  await removeDownload(id).catch(() => {});
+  await dropRangeCache(id).catch(() => {});
+  await uncacheBook(id);
+  await dropBookOps(id);
 }
 
 /** Removes every kept book, and any file the records no longer point to. */
