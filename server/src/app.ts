@@ -24,6 +24,9 @@ import { registerNotesExport } from "./notesExportRoutes.js";
 import { startPeriodicScan, type PeriodicScan } from "./scanner.js";
 import { startSyncer, type Syncer } from "./syncer.js";
 import { registerStorageTiming, timedStorage } from "./storageTiming.js";
+import { createConverter } from "./convert/converter.js";
+import { Conversions, registerConversionRoutes } from "./convert/conversions.js";
+import { readingCopy } from "./convert/readingCopy.js";
 
 export async function buildApp(
   config: Config,
@@ -51,7 +54,13 @@ export async function buildApp(
     (msg, err) => (err ? app.log.warn({ err }, msg) : app.log.info(msg)),
   );
   registerPreviewService(db, previews);
+  // Optional conversion to EPUB with Calibre (#15), a step of the same per-book job.
+  const conversions = new Conversions(db, storage, jobs, createConverter(config.converter, opts.fetch), {
+    onImport: config.converter.onImport,
+    maxInputBytes: config.converter.maxInputBytes,
+  });
   const library = new Library(db, storage, {
+    converter: conversions.available,
     onBookDeleted: (id) => previews.deleteBook(id),
     onBookAdded: (id) => opts.background !== false && jobs.enqueue(id),
     online: config.metadataOnline,
@@ -120,6 +129,7 @@ export async function buildApp(
   registerPrefsRoutes(app, db);
   // Export highlights as Markdown or JSON, and optionally keep them in a folder (#17).
   registerNotesExport(app, db, config);
+  registerConversionRoutes(app, conversions, storage);
 
   app.post("/api/library/scan", async () => library.scan());
 
@@ -192,7 +202,8 @@ export async function buildApp(
   // The ETag is the content hash of the original upload plus the file version, so it changes when the
   // file is rewritten (#69). "private" keeps shared caches (Cloudflare) from storing it: it's behind a login.
   app.get<{ Params: { id: string } }>("/api/books/:id/file", async (req, reply) => {
-    const book = library.getBook(req.params.id);
+    // The converted EPUB when the book has one (#15).
+    const book = readingCopy(library.getBook(req.params.id));
     const type = CONTENT_TYPES[book.format];
     const total = book.file_size;
     const etag = fileEtag(book);

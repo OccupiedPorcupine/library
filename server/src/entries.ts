@@ -13,6 +13,7 @@ import zlib from "node:zlib";
 import type { Library } from "./library.js";
 import { HttpError } from "./library.js";
 import { isPreviewWidth, resizeImageToWebp } from "./previews.js";
+import { readingCopy } from "./convert/readingCopy.js";
 import type { Storage } from "./storage/index.js";
 
 const inflateRaw = promisify(zlib.inflateRaw);
@@ -213,7 +214,8 @@ export function registerEntryRoutes(app: FastifyInstance, library: Library, stor
   const immutable = "private, max-age=31536000, immutable";
 
   const open = (id: string) => {
-    const book = library.getBook(id);
+    // A converted book is read from its EPUB (#15).
+    const book = readingCopy(library.getBook(id));
     if (book.format !== "epub" && book.format !== "cbz") throw new ZipUnsupported("unsupported", "Not a zip-based book");
     return { book, dir: cache.get(`${book.id}:${book.file_hash}`, () => readDirectory(storageRange(storage, book.file_key), book.file_size)) };
   };
