@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import crypto from "node:crypto";
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
+import { clientIp, rateLimitKey, viaCloudflare } from "./edge.js";
 import { HttpError } from "./library.js";
 
 const COOKIE = "library_session";
@@ -33,7 +34,9 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
   const maxAgeSec = sessionDays * 86400;
 
   const setCookie = (req: FastifyRequest, reply: FastifyReply, token: string, maxAge = maxAgeSec) => {
-    const secure = req.protocol === "https" ? "; Secure" : "";
+    // X-Forwarded-Proto is only believed from a trusted proxy (TRUST_PROXY). Cloudflare always serves HTTPS to the
+    // browser, so its requests get Secure even when the proxy setting is off.
+    const secure = req.protocol === "https" || viaCloudflare(req, config.publicHostname) ? "; Secure" : "";
     reply.header("Set-Cookie", `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`);
   };
 
@@ -101,9 +104,15 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
     req.userId = session.userId;
   });
 
-  // In memory is fine: a restart only resets the lockout.
+  // In memory is fine: a restart only resets the lockout. Keyed by rateLimitKey (an IPv6 /64, not one address).
   const failures = new Map<string, number[]>();
+  const MAX_TRACKED = 10_000;
   const recentFailures = (ip: string) => {
+    // Many different addresses could otherwise grow the map without end: drop the expired ones now and then.
+    if (failures.size > MAX_TRACKED) for (const key of [...failures.keys()]) if (key !== ip) recentFailuresOf(key);
+    return recentFailuresOf(ip);
+  };
+  const recentFailuresOf = (ip: string) => {
     const cutoff = Date.now() - loginWindowMs;
     const list = (failures.get(ip) ?? []).filter((t) => t > cutoff);
     if (list.length) failures.set(ip, list);
@@ -131,6 +140,8 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
     if (!username) throw new HttpError(400, "Choose a username");
     if (req.body.password.length < 8) throw new HttpError(400, "Use a password of at least 8 characters");
     if (userCount() > 0) throw new HttpError(409, "Setup is already done");
+    // Whoever does setup owns the library, so on a fresh install that must not be anyone who found the public URL.
+    if (viaCloudflare(req, config.publicHostname)) throw new HttpError(403, "Create the owner account over the tailnet first");
     // The hash is slow, so do it first; the count check and insert below are one synchronous step.
     const passwordHash = await argonHash(req.body.password);
     const id = crypto.randomUUID();
@@ -145,23 +156,23 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
   });
 
   app.post<{ Body: Creds }>("/api/auth/login", { schema: credsSchema }, async (req, reply) => {
-    const ip = req.ip;
+    const ip = rateLimitKey(clientIp(req));
     const recent = recentFailures(ip);
     if (recent.length >= maxLoginFailures) {
       const retry = Math.ceil((recent[0]! + loginWindowMs - Date.now()) / 1000);
       reply.header("Retry-After", String(Math.max(1, retry)));
       throw new HttpError(429, "Too many failed attempts. Try again later.");
     }
+    // Count the attempt as a failure before the slow check, so many guesses sent at once can't all get past the
+    // limit while the first ones are still being verified. A correct password clears it below.
+    failures.set(ip, [...recent, Date.now()]);
     const username = req.body.username.trim();
     const user = db.prepare("SELECT id, password_hash FROM users WHERE username = ?").get(username) as
       | { id: string; password_hash: string }
       | undefined;
     // Verify even for an unknown name so timing doesn't reveal whether the username exists.
     const ok = await argonVerify(user?.password_hash ?? (await dummyHash()), req.body.password).catch(() => false);
-    if (!user || !ok) {
-      failures.set(ip, [...recent, Date.now()]);
-      throw new HttpError(401, "Wrong username or password");
-    }
+    if (!user || !ok) throw new HttpError(401, "Wrong username or password");
     failures.delete(ip);
     createSession(req, reply, user.id);
     return { ok: true, username };

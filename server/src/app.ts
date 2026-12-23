@@ -6,6 +6,8 @@ import fs from "node:fs";
 import { pipeline } from "node:stream/promises";
 import type { Config } from "./config.js";
 import { registerAuth } from "./auth.js";
+import { registerSecurity } from "./security.js";
+import { registerCfAccess } from "./cfAccess.js";
 import { registerSearchRoutes } from "./search.js";
 import { registerTagRoutes } from "./tags.js";
 import { registerAnnotationRoutes } from "./annotations.js";
@@ -112,6 +114,8 @@ export async function buildApp(
 
   await app.register(multipart, { limits: { fileSize: config.maxUploadBytes, files: 50 } });
 
+  registerSecurity(app, config.webDist);
+  registerCfAccess(app, config, opts.fetch);
   registerAuth(app, db, config);
 
   app.get("/api/health", async () => ({ ok: true, storage: storage.name }));

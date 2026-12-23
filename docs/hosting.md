@@ -130,7 +130,7 @@ If a device can't open it, check that device's Tailscale is connected (`tailscal
 
 ## 5. Public access with Cloudflare
 
-Do the login (Access) **before** the tunnel's public hostname, so the site is never public without a login.
+Do the login (Access) **before** the tunnel's public hostname, so the site is never public without a login. The full guide, with the cache rule, the app's own Access check and how to verify each step, is [cloudflare.md](cloudflare.md).
 
 ### 5a. Access login
 
