@@ -15,6 +15,7 @@ import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
 import { drawPdfMarks, paintSearch, searchWords, textLayer, watchPdfSelection } from "../lib/pdfMarks";
 import { ReaderSearch } from "./ReaderSearch";
+import { loadPerfTools, perf } from "../lib/perfDebug";
 import { PageLabels } from "../lib/pageLabels";
 import { serial, ThumbStrip, type ThumbSource } from "./ThumbStrip";
 import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu, ThumbsIcon } from "./Marks";
@@ -251,6 +252,10 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
   }, [bookId, isPdf]);
   const [goto, setGoto] = useState<string | null>(null);
   const searchRef = useRef<BookSearcher | null>(null);
+  // Measuring (#75, off unless switched on): scripts/perf drives the contents and search through these.
+  useEffect(() => {
+    if (book) void loadPerfTools().then(() => perf?.attach({ go: (t) => goRef.current(t), toc: () => book.toc.flatMap((t) => tocTarget(book.format, t) ?? []), search: searchRef }));
+  }, [book]);
   // Page thumbnails strip, for PDFs and comics (#6).
   const thumbRef = useRef<ThumbSource | null>(null);
   const [stripOpen, setStripOpen] = useState(() => {
@@ -1236,6 +1241,8 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
     const swipe = wheelSwipe(turn);
     host.addEventListener("wheel", swipe, { passive: false });
     (async () => {
+      await loadPerfTools();
+      perf?.book(book.id, book.format, start ?? "");
       const foliate = await import("foliate-js/view.js");
       // EPUB and CBZ load chapter by chapter, page by page (#71); null means "download the whole file".
       // A copy kept on this device (#13) opens first; otherwise the chapter-by-chapter route below.
@@ -1264,6 +1271,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
       view.className = "reader__foliate";
       host.append(view);
       viewRef.current = view;
+      perf?.foliate(view);
       marksLayer.current = attachFoliateMarks(view, () => marks.current, isDark);
       clearSel.current = () => marksLayer.current?.clearSelection();
       // The comic page(s) on screen as pixels (at 100% zoom, where they open), or the visible text as markup.
@@ -1477,6 +1485,8 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     let cancelled = false;
     let loaded: PdfDoc | null = null;
     (async () => {
+      await loadPerfTools();
+      perf?.book(book.id, "pdf", String(anchor.current));
       const pdfjs = await import("pdfjs-dist");
       const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
@@ -1569,6 +1579,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       if (!doc) return;
       const n = Math.min(doc.numPages, Math.max(1, p));
       if (n === curRef.current) return;
+      perf?.nav(String(n), String(curRef.current));
       dirRef.current = n > curRef.current ? 1 : -1;
       curRef.current = n;
       anchor.current = n;
@@ -1581,6 +1592,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
   const goToPage = useCallback(
     (p: number, smooth = true) => {
       if (pagedRef.current) return showPage(p);
+      perf?.nav(String(p));
       const el = scrollRef.current?.querySelector<HTMLElement>(`[data-page="${p}"]`);
       el?.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
     },
@@ -1785,7 +1797,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       img.draggable = false;
       img.decoding = "async";
       img.onerror = () => (img.remove(), previewFailed());
-      img.onload = previewWorked;
+      img.onload = () => (previewWorked(), perf?.shown(slot.dataset.page!, "preview"));
       img.src = `/api/books/${book.id}/pages/${slot.dataset.page}.webp?w=1200`;
       slot.append(img);
     };
@@ -1797,7 +1809,9 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       const entry = { cancel: () => (task?.cancel(), text?.cancel()) };
       map.set(n, entry);
       running++;
+      const worked = perf?.working(String(n));
       const finish = () => {
+        worked?.();
         running--;
         pump();
       };
@@ -1828,6 +1842,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           slot.append(div);
           slot.classList.remove("is-stale");
           paintRef.current();
+          perf?.shown(String(n), "page");
           if (n === (pagedRef.current ? curRef.current : anchor.current)) readyCb.current();
         })
         .catch(() => {})
@@ -2097,7 +2112,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
           {!doc && !previewsOff() && (
             // Before pdf.js has its data: the picture of the page being opened, so there is never a blank screen.
             <div className="pdf-page pdf-page--early" style={{ width }}>
-              <img className="pdf-page__preview" src={`/api/books/${book.id}/pages/${anchor.current}.webp?w=1200`} alt="" draggable={false} onError={previewFailed} onLoad={previewWorked} />
+              <img className="pdf-page__preview" src={`/api/books/${book.id}/pages/${anchor.current}.webp?w=1200`} alt="" draggable={false} onError={previewFailed} onLoad={() => (previewWorked(), perf?.shown(String(anchor.current), "preview"))} />
             </div>
           )}
           {doc &&
