@@ -425,3 +425,18 @@ test("web: what belongs to the original once a book is read from its converted c
   assert.ok(converting("queued") && converting("converting") && !converting("failed") && !converting(null));
 });
 
+test("with storage timing on (#74), conversion and the converted copy's routes still work", async (t) => {
+  const side = await sidecar(t);
+  const cfg = { ...config({ url: side.url }), storageTiming: { header: true, log: false } };
+  const b = await open(t, cfg, { background: false });
+  const id = (await upload(b, "Timed.mobi", mobi({ name: "Timed" }))).json().results[0].book.id as string;
+  await b.app.inject({ method: "POST", url: `/api/books/${id}/convert` });
+  assert.equal((await settled(b, id)).state, "done");
+  const file = await b.app.inject({ url: `/api/books/${id}/file`, headers: { range: "bytes=0-99" } });
+  assert.equal(file.statusCode, 206);
+  assert.ok(file.rawPayload.equals(side.out.subarray(0, 100)));
+  assert.match(String(file.headers["server-timing"] ?? ""), /storage/);
+  const chapter = await b.app.inject({ url: `/api/books/${id}/entry/ch1.xhtml` });
+  assert.match(chapter.body, /Hello from the converter/);
+});
+
