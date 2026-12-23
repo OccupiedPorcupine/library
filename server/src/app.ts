@@ -20,6 +20,7 @@ import { registerPreviewRoutes } from "./previewRoutes.js";
 import { PreviewService, registerPreviewService } from "./previews.js";
 import { registerLabelRoutes } from "./pageLabels.js";
 import { registerPrefsRoutes } from "./prefs.js";
+import { registerNotesExport } from "./notesExportRoutes.js";
 import { startPeriodicScan, type PeriodicScan } from "./scanner.js";
 import { startSyncer, type Syncer } from "./syncer.js";
 
@@ -112,6 +113,8 @@ export async function buildApp(
   registerLabelRoutes(app, db);
   // Theme and other display settings, synced per user (#19).
   registerPrefsRoutes(app, db);
+  // Export highlights as Markdown or JSON, and optionally keep them in a folder (#17).
+  registerNotesExport(app, db, config);
 
   app.post("/api/library/scan", async () => library.scan());
 

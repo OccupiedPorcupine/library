@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { COLORS, SWATCH, type Annotation, type AnnotationColor, type ScreenRect } from "../lib/annotations";
 import "../styles/marks.css";
+import { ExportNotes } from "./ExportNotes";
 
 /**
  * The reader's highlight, note and bookmark tools (#48): the toolbar that appears over
@@ -146,6 +147,7 @@ export function MarksPanel({
   onEdit,
   onDelete,
   pageLabel,
+  bookId,
 }: {
   list: Annotation[];
   onGo: (a: Annotation) => void;
@@ -153,6 +155,8 @@ export function MarksPanel({
   onDelete: (a: Annotation) => void;
   /** The printed number of a PDF page (#76); the page's place in the file when omitted. */
   pageLabel?: (page: number) => string;
+  /** Offers to export the book's notes (#17). */
+  bookId?: string;
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const shown = list.filter((a) =>
@@ -205,6 +209,7 @@ export function MarksPanel({
           ))}
         </ol>
       )}
+      {bookId && list.length > 0 && <ExportNotes bookId={bookId} title="Export this book’s notes" />}
     </div>
   );
 }

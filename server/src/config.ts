@@ -63,6 +63,10 @@ export const config = {
     maxBytes: Number(env("PREVIEW_CACHE_MB", "2048")) * 1024 * 1024,
   },
   maxUploadBytes: Number(env("MAX_UPLOAD_MB", "1024")) * 1024 * 1024,
+  /** The app's address as people open it, for links in exported notes (#17); else the request's own origin. */
+  publicUrl: (process.env.PUBLIC_URL || "").replace(/\/+$/, "") || undefined,
+  /** Keep a Markdown file of each book's notes in this folder (#17); off when empty. */
+  exportDir: process.env.EXPORT_DIR ? path.resolve(process.env.EXPORT_DIR) : undefined,
   /** Look for new files in storage this often (#3); 0 turns the periodic scan off. */
   scanIntervalMinutes: Math.max(0, Number(env("SCAN_INTERVAL_MINUTES", "30"))) || 0,
   /** Scan storage after every upload, through the app or into the storage folder (#105). */

@@ -22,6 +22,8 @@ export function testConfig(): Config {
     auth: { maxLoginFailures: 5, loginWindowMs: 15 * 60_000, sessionDays: 180 },
     previews: { dir: path.join(dir, "previews"), maxBytes: 64 * 1024 * 1024 },
     maxUploadBytes: 50 * 1024 * 1024,
+    publicUrl: undefined,
+    exportDir: undefined,
     scanIntervalMinutes: 0,
     autoSync: false,
     syncDelayMs: 50,
