@@ -3134,6 +3134,12 @@ button.toc__row:focus-visible .toc__go {
 .selbar__sheet .tag-add {
   margin-top: 0;
 }
+/* The sheet is already the box: the delete question needs no frame of its own. */
+.selbar__delete {
+  padding: 0;
+  border: 0;
+  background: none;
+}
 .selbar__empty {
   margin: 0;
   font-size: 13px;
