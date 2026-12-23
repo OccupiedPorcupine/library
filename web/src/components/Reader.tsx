@@ -10,6 +10,8 @@ import { wheelSwipe } from "../lib/wheelSwipe";
 import { alignSnapshotText, snapshotComic, snapshotText } from "../lib/pageSnapshot";
 import { canvasBlob, type Capture, getSnapshot, putSnapshot, type Snapshot } from "../lib/snapshot";
 import { flush as flushOutbox, queueOp } from "../lib/outbox";
+import { ConvertAction } from "./ConvertAction";
+import { fromOriginal } from "../lib/convert";
 import { useAnnotations, type Annotation, type AnnotationColor, type MarksBridge, type ScreenRect, type Selected } from "../lib/annotations";
 import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
@@ -140,7 +142,8 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
 
   // Highlights, notes and bookmarks (#48). The engines draw highlights and report selections
   // through `marksRef`; everything else (toolbar, note editor, list) lives here.
-  const marks = useAnnotations(bookId);
+  // A converted book (#15) leaves out highlights and bookmarks made in its original file.
+  const marks = useAnnotations(bookId, book?.convertedAt);
   const [here, setHere] = useState("");
   const [menu, setMenu] = useState<{ at: ScreenRect; sel: Selected | null; current: Annotation | null } | null>(null);
   const [noteFor, setNoteFor] = useState<{ sel: Selected | null; current: Annotation | null } | null>(null);
@@ -484,6 +487,20 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
     return watchPinch(el, pinch());
   }, [pinch]);
 
+  // This device's last spot, unless it was saved in the original of a book now read from its converted copy (#15).
+  const localSpot = (b: BookDetail | null) => {
+    const spot = store.get(bookId);
+    if (!spot || !b?.convertedAt) return spot;
+    const savedAt = store.getAt(bookId);
+    return savedAt && !fromOriginal(b.convertedAt, savedAt) ? spot : null;
+  };
+  // After a conversion (#15) the book opens again, now as EPUB.
+  const reloadBook = () =>
+    void api
+      .book(bookId)
+      .then((b) => (setError(null), setBook(b)))
+      .catch((e: Error) => setError(e.message));
+
   useEffect(() => {
     api
       .book(bookId)
@@ -499,7 +516,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
         // overwriting it meanwhile). A link that names its own target, or a device that has no spot yet
         // (it just opens at the server's), needs no question.
         const spot = b.locator ? (b.format === "pdf" ? b.locator.replace(/^page:/, "") : b.locator) : null;
-        const local = store.get(bookId);
+        const local = localSpot(b);
         const serverMs = b.progressUpdatedAt ? Date.parse(b.progressUpdatedAt) : 0;
         if (!at && local && spot && spot !== local && b.progressDevice && b.progressDevice !== deviceName() && serverMs > (store.getAt(bookId) ?? 0)) {
           holdSave.current = true;
@@ -608,7 +625,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
   // Where to open: a link's own target, else this device's last spot, else (a device that has never
   // opened it) the spot the server has from elsewhere.
   const serverSpot = book?.locator ? (book.format === "pdf" ? book.locator.replace(/^page:/, "") : book.locator) : null;
-  const start = at ?? store.get(bookId) ?? serverSpot;
+  const start = at ?? localSpot(book) ?? serverSpot;
 
   // Instant reopen (#73): the snapshot of the last page shows at once, under the chrome, and fades
   // out when the engine has drawn the real page. Only when it still matches what will be drawn.
@@ -815,6 +832,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
 
       <div className="reader__stage" ref={stageRef}>
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
+        {error && book && <ConvertAction variant="reader" book={book} onDone={reloadBook} />}
         {book && book.format === "pdf" && !reflow.on && (
           <PdfView book={book} start={reflow.at ?? start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} labels={labels} paged={pdfPaged} snapRef={snapRef} onReady={onReady} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
@@ -824,7 +842,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
           </Suspense>
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
-          <FoliateViewer key={`${book.id}:${rtl ? "rtl" : "ltr"}`} snapRef={snapRef} onReady={onReady} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+          <FoliateViewer key={`${book.id}:${book.fileEtag}:${rtl ? "rtl" : "ltr"}`} snapRef={snapRef} onReady={onReady} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
         )}
         {book?.format === "cbz" && theme !== "light" && <div className="reader__dim" aria-hidden />}
         {bookmarkHere && <span className="reader__ribbon" aria-hidden />}
@@ -846,6 +864,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
             </a>
           </p>
         )}
+        {book && !READABLE.has(book.format) && !error && <ConvertAction variant="reader" book={book} onDone={reloadBook} />}
       </div>
 
       <footer className="reader__foot">
