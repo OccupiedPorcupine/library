@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import crypto from "node:crypto";
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
-import { viaCloudflare } from "./edge.js";
+import { rateLimitKey, viaCloudflare } from "./edge.js";
 import { HttpError } from "./library.js";
 
 const COOKIE = "library_session";
@@ -104,9 +104,15 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
     req.userId = session.userId;
   });
 
-  // In memory is fine: a restart only resets the lockout.
+  // In memory is fine: a restart only resets the lockout. Keyed by rateLimitKey (an IPv6 /64, not one address).
   const failures = new Map<string, number[]>();
+  const MAX_TRACKED = 10_000;
   const recentFailures = (ip: string) => {
+    // Many different addresses could otherwise grow the map without end: drop the expired ones now and then.
+    if (failures.size > MAX_TRACKED) for (const key of [...failures.keys()]) if (key !== ip) recentFailuresOf(key);
+    return recentFailuresOf(ip);
+  };
+  const recentFailuresOf = (ip: string) => {
     const cutoff = Date.now() - loginWindowMs;
     const list = (failures.get(ip) ?? []).filter((t) => t > cutoff);
     if (list.length) failures.set(ip, list);
@@ -150,7 +156,7 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
   });
 
   app.post<{ Body: Creds }>("/api/auth/login", { schema: credsSchema }, async (req, reply) => {
-    const ip = req.ip;
+    const ip = rateLimitKey(req.ip);
     const recent = recentFailures(ip);
     if (recent.length >= maxLoginFailures) {
       const retry = Math.ceil((recent[0]! + loginWindowMs - Date.now()) / 1000);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { FastifyRequest } from "fastify";
 import { buildApp } from "../src/app.js";
-import { viaCloudflare } from "../src/edge.js";
+import { rateLimitKey, viaCloudflare } from "../src/edge.js";
 import { TEST_USER, testConfig } from "./helpers.js";
 
 const PUBLIC = "library.example.com";
@@ -49,6 +49,29 @@ test("guesses sent all at once can't get past the login limit", async () => {
     const codes = results.map((r) => r.statusCode);
     assert.equal(codes.filter((c) => c === 401).length, 5, codes.join(","));
     assert.equal(codes.filter((c) => c === 429).length, 15);
+  } finally {
+    await app.close();
+  }
+});
+
+test("login failures from IPv6 count per /64, so rotating addresses in one network doesn't reset them", async () => {
+  assert.equal(rateLimitKey("203.0.113.9"), "203.0.113.9");
+  assert.equal(rateLimitKey("::ffff:203.0.113.9"), "203.0.113.9");
+  assert.equal(rateLimitKey("2001:db8:1:2:aaaa:bbbb:cccc:dddd"), "2001:db8:1:2::/64");
+  assert.equal(rateLimitKey("2001:DB8:1:2::1"), "2001:db8:1:2::/64");
+  assert.equal(rateLimitKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(rateLimitKey("fe80::1%en0"), "fe80:0:0:0::/64");
+  assert.equal(rateLimitKey("::1"), "0:0:0:0::/64");
+  assert.equal(rateLimitKey("64:ff9b::192.0.2.1"), "64:ff9b:0:0::/64");
+
+  const { app } = await buildApp(testConfig(), { logger: false, background: false });
+  try {
+    await app.inject({ method: "POST", url: "/api/auth/setup", payload: TEST_USER });
+    const bad = { ...TEST_USER, password: "not the password" };
+    const from = (remoteAddress: string, payload = bad) => app.inject({ method: "POST", url: "/api/auth/login", payload, remoteAddress });
+    for (let i = 1; i <= 5; i++) assert.equal((await from(`2001:db8:1:2::${i.toString(16)}`)).statusCode, 401);
+    assert.equal((await from("2001:db8:1:2:ffff::99")).statusCode, 429, "same /64, new address");
+    assert.equal((await from("2001:db8:1:3::1", TEST_USER)).statusCode, 200, "another /64 is unaffected");
   } finally {
     await app.close();
   }

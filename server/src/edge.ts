@@ -1,4 +1,5 @@
 import type { FastifyRequest } from "fastify";
+import net from "node:net";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -20,4 +21,31 @@ export function viaCloudflare(req: FastifyRequest, publicHostname: string | unde
   if (!publicHostname) return false;
   const hostOnly = (v: unknown) => String(v ?? "").split(",")[0]!.trim().toLowerCase().replace(/:\d+$/, "");
   return hostOnly(h.host) === publicHostname || hostOnly(h["x-forwarded-host"]) === publicHostname;
+}
+
+/**
+ * What login failures are counted against: the address itself for IPv4, its /64 for IPv6. One IPv6 connection
+ * usually comes with a whole /64, so counting single addresses would let one machine try forever.
+ */
+export function rateLimitKey(ip: string): string {
+  const addr = ip.replace(/%.*$/, "");
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(addr);
+  if (mapped) return mapped[1]!;
+  if (net.isIPv6(addr)) return `${expandV6(addr).slice(0, 4).join(":")}::/64`;
+  return addr;
+}
+
+function expandV6(addr: string): string[] {
+  let s = addr.toLowerCase();
+  // A dotted IPv4 tail ("64:ff9b::1.2.3.4") becomes two groups.
+  const v4 = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(s);
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number) as [number, number, number, number];
+    s = s.slice(0, v4.index) + `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head, tail] = s.split("::") as [string, string | undefined];
+  const left = head ? head.split(":") : [];
+  const right = tail === undefined ? [] : tail ? tail.split(":") : [];
+  const zeros = tail === undefined ? [] : Array(Math.max(0, 8 - left.length - right.length)).fill("0");
+  return [...left, ...zeros, ...right].map((g) => parseInt(g, 16).toString(16));
 }
