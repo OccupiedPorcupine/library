@@ -1,11 +1,15 @@
 /**
  * The styleguide (#19), at #styleguide: every design token and base component, in light and dark side by
  * side. Each side sets its theme on itself (data-theme-scope), so looking never changes your saved theme.
- * Loaded on demand: nothing here is in the shelf page's bundle.
+ * Loaded on demand: nothing here is in the shelf page's bundle. #playground (the animation playground,
+ * #18) is opened through here too, as its own lazy chunk.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "../styles/styleguide.css";
 import { Button, Chip, Dialog, Field, IconButton, Menu, Segmented, Sheet, Tabs, Toast, Toggle } from "./ui";
+
+const Playground = lazy(() => import("../animations/Playground"));
+const playgroundFromHash = () => new URLSearchParams(location.hash.slice(1)).has("playground");
 
 type Scheme = "light" | "dark";
 
@@ -345,6 +349,18 @@ function Pane({ scheme }: { scheme: Scheme }) {
 }
 
 export default function Styleguide({ onClose }: { onClose: () => void }) {
+  const [playground, setPlayground] = useState(playgroundFromHash);
+  useEffect(() => {
+    const sync = () => setPlayground(playgroundFromHash());
+    addEventListener("hashchange", sync);
+    return () => removeEventListener("hashchange", sync);
+  }, []);
+  if (playground)
+    return (
+      <Suspense fallback={null}>
+        <Playground onClose={onClose} />
+      </Suspense>
+    );
   return (
     <div className="sg">
       <header className="sg__head">
@@ -354,7 +370,8 @@ export default function Styleguide({ onClose }: { onClose: () => void }) {
         <h1 className="sg__title">Styleguide</h1>
         <p className="sg__intro">
           The porcelain gallery&rsquo;s tokens and base components, in light and dark. Tokens live in <code>web/src/styles/tokens.css</code>, components
-          in <code>web/src/components/ui</code>. Viewing this page doesn&rsquo;t change your theme.
+          in <code>web/src/components/ui</code>. Viewing this page doesn&rsquo;t change your theme. Animations have their own{" "}
+          <a href="#playground">playground</a>.
         </p>
       </header>
       <div className="sg__panes">
