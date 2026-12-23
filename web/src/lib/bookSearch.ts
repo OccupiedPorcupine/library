@@ -1,4 +1,5 @@
 /** In-book search (#12): one shape for foliate-js formats and PDFs, so the panel doesn't care which. */
+import { api } from "./api";
 
 export interface SearchHit {
   id: string;
@@ -44,4 +45,43 @@ export function findInText(text: string, needle: string, label: string, target: 
     });
   }
   return out;
+}
+
+/** Scripts written without spaces between words: the server's word index can't find a word inside a run of them. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/**
+ * EPUB search on the server (#71): the indices (in foliate's `book.sections`) of the sections that may
+ * contain `query`, "none" for a book without text, or null to search every section in the browser as before
+ * (not indexed yet, an old server, offline, or a query the word index can't answer for sure).
+ */
+export async function sectionsWithHits(bookId: string, query: string): Promise<Set<number> | "none" | null> {
+  if (!/[\p{L}\p{N}]/u.test(query) || UNSPACED.test(query)) return null;
+  try {
+    const r = await api.bookSearch(bookId, query, AbortSignal.timeout(8000));
+    if (r.state === "none") return "none";
+    return r.state === "ready" ? new Set(r.hits.map((h) => h.page)) : null;
+  } catch {
+    return null;
+  }
+}
+
+type Searchable = { createDocument?: () => unknown };
+const ownCreate = new WeakMap<Searchable, Searchable["createDocument"]>();
+let limitRun = 0;
+
+/**
+ * Makes foliate's `view.search()` load only the sections in `only`. Its book walk skips any section without
+ * `createDocument`, so that is hidden on the others for the length of the search; CFIs, chapter labels,
+ * highlights and `clearSearch()` all stay foliate's own. Returns the undo (a later search's limit wins).
+ */
+export function limitSearch(sections: Searchable[], only: Set<number>): () => void {
+  const run = ++limitRun;
+  sections.forEach((s, i) => {
+    if (!ownCreate.has(s)) ownCreate.set(s, s.createDocument);
+    s.createDocument = only.has(i) ? ownCreate.get(s) : undefined;
+  });
+  return () => {
+    if (run === limitRun) sections.forEach((s) => (s.createDocument = ownCreate.get(s)));
+  };
 }

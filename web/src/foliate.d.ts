@@ -11,7 +11,7 @@ declare module "foliate-js/view.js" {
     tocItem?: { label: string; href: string };
   }
   export interface FoliateView extends HTMLElement {
-    book: { toc?: FoliateTocItem[]; dir?: string; sections?: { load(): string | Promise<string>; unload?(): void }[] };
+    book: { toc?: FoliateTocItem[]; dir?: string; sections?: { load(): string | Promise<string>; unload?(): void; createDocument?(): Promise<Document> | Document }[] };
     renderer: HTMLElement & { setStyles?(css: string): void; next(): Promise<void>; prev(): Promise<void> };
     lastLocation: FoliateLocation | null;
     open(file: File | Blob | string | object): Promise<void>;
