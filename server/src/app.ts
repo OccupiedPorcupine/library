@@ -197,6 +197,8 @@ export async function buildApp(
     return library.setUserCover(req.params.id, await part.toBuffer());
   });
 
+  // Deletes the book and everything tied to it. The file goes only when the app made it (an upload); a file
+  // put into the books folder by hand stays there, and scans leave it out from now on.
   app.delete<{ Params: { id: string } }>("/api/books/:id", async (req, reply) => {
     await library.deleteBook(req.params.id);
     reply.status(204).send();
