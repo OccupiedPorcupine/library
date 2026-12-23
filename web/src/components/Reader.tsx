@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { FoliateView } from "foliate-js/view.js";
 import { api, type BookDetail, type TocEntry } from "../lib/api";
 import { DEFAULT_TYPOGRAPHY, FONT_STACK, LINE_HEIGHT, loadTypography, MARGINS, saveTypography, type TypeFlow, type TypeFont, type TypeMargin, type Typography } from "../lib/typography";
@@ -18,6 +18,10 @@ import { ReaderSearch } from "./ReaderSearch";
 import { PageLabels } from "../lib/pageLabels";
 import { serial, ThumbStrip, type ThumbSource } from "./ThumbStrip";
 import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu, ThumbsIcon } from "./Marks";
+import { REFLOW_FORMAT, ReflowToggle, useReflow } from "./ReflowToggle";
+
+// PDF reflow (#16) loads only when a PDF is switched to it.
+const PdfReflowView = lazy(() => import("./PdfReflowView").then((m) => ({ default: m.PdfReflowView })));
 
 /** Formats the in-app reader can open. Anything else opens as a raw file. */
 export const READABLE = new Set(["epub", "mobi", "azw3", "fb2", "cbz", "pdf", "txt", "md"]);
@@ -126,6 +130,8 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
   const saveTimer = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const isPdf = book?.format === "pdf";
+  // PDF text reflow (#16): per book; zoom and the settings shown follow the text, not the page.
+  const reflow = useReflow(bookId, isPdf);
 
   // Highlights, notes and bookmarks (#48). The engines draw highlights and report selections
   // through `marksRef`; everything else (toolbar, note editor, list) lives here.
@@ -207,7 +213,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
 
   // Zoom: pinch (touch or trackpad) or the A-/A+ buttons. Reflowable books change text size;
   // PDFs zoom the page. While pinching, `preview` shows where it will land.
-  const format = book?.format ?? "";
+  const format = isPdf && reflow.on ? REFLOW_FORMAT : book?.format ?? "";
   const lim = zoomLimits(format);
   const [zoom, setZoomState] = useState(1);
   const [preview, setPreview] = useState<number | null>(null);
@@ -359,7 +365,9 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
     [format, clampZoom, setZoom],
   );
   useEffect(() => () => clearTimeout(settleTimer.current), []);
-  const fit = (mode: FitMode) => {
+  // A PDF switched to reflow and back trades its page zoom for the text size, and back.
+  useLayoutEffect(() => void (book && setZoomState(savedZoom({ id: bookId, format }))), [format]);
+  const fit =(mode: FitMode) => {
     const z = fitRef.current(mode);
     if (z) setZoom(z, undefined, true);
     setFitOpen(false);
@@ -441,7 +449,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
     return () => document.removeEventListener("pointerdown", away);
   }, [fitOpen, typeOpen]);
   useEffect(() => {
-    if (!READABLE.has(format)) return;
+    if (!READABLE.has(format) && format !== REFLOW_FORMAT) return;
     document.addEventListener("keydown", zoomKey);
     return () => document.removeEventListener("keydown", zoomKey);
   }, [format, zoomKey]);
@@ -601,7 +609,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
   const ready = useRef(false);
   const snapKey = (format: string) => {
     const z = savedZoomNow(format);
-    if (format === "pdf") return `pdf|${theme}|z${z}|${pdfPaged ? "p" : "s"}`;
+    if (format === "pdf") return `pdf|${theme}|z${z}|${pdfPaged ? "p" : "s"}${reflow.on ? "|reflow" : ""}`;
     if (format === "cbz") return `cbz|${theme}|z${z}|${rtlSaved() ? "r" : "l"}`;
     return `text|${theme}|s${z}|${JSON.stringify(typo)}`;
   };
@@ -693,31 +701,31 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
           <span className="reader__where">{where.label ?? (book?.author || " ")}</span>
         </div>
         {book && READABLE.has(book.format) && (
-          <div className="reader__zoom" role="group" aria-label={pageZoom(book.format) ? "Zoom" : "Text size"}>
+          <div className="reader__zoom" role="group" aria-label={pageZoom(format) ? "Zoom" : "Text size"}>
             <button
               type="button"
               className="icon-btn"
               onClick={() => stepBy(-1)}
               disabled={(preview ?? zoom) <= lim.min}
-              aria-label={pageZoom(book.format) ? "Zoom out" : "Smaller text"}
+              aria-label={pageZoom(format) ? "Zoom out" : "Smaller text"}
             >
-              {pageZoom(book.format) ? "−" : <span className="reader__a reader__a--small">A</span>}
+              {pageZoom(format) ? "−" : <span className="reader__a reader__a--small">A</span>}
             </button>
             <button
               type="button"
               className="icon-btn"
               onClick={() => stepBy(1)}
               disabled={(preview ?? zoom) >= lim.max}
-              aria-label={pageZoom(book.format) ? "Zoom in" : "Larger text"}
+              aria-label={pageZoom(format) ? "Zoom in" : "Larger text"}
             >
-              {pageZoom(book.format) ? "+" : <span className="reader__a">A</span>}
+              {pageZoom(format) ? "+" : <span className="reader__a">A</span>}
             </button>
-            {!pageZoom(book.format) && (
+            {!pageZoom(format) && (
               <button type="button" className="icon-btn reader__fit-btn" data-type-toggle onClick={() => (setTypeOpen((o) => !o), setFitOpen(false))} aria-haspopup="dialog" aria-expanded={typeOpen} aria-label="Reading settings" title="Reading settings">
                 Aa
               </button>
             )}
-            {pageZoom(book.format) && (
+            {pageZoom(format) && (
               <button type="button" className="icon-btn reader__fit-btn" data-fit-toggle onClick={() => (setFitOpen((o) => !o), setTypeOpen(false))} aria-haspopup="menu" aria-expanded={fitOpen} aria-label="View options" title="Fit and theme (Cmd/Ctrl + 0 resets zoom)">
                 View
               </button>
@@ -768,7 +776,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
         )}
       </header>
 
-      {fitOpen && book && pageZoom(book.format) && (
+      {fitOpen && book && pageZoom(format) && (
         <div className="reader__fit" data-fit-menu role="menu" aria-label="View options">
           {(Object.keys(FIT_LABEL) as FitMode[]).map((m) => (
             <button key={m} type="button" role="menuitem" onClick={() => fit(m)}>
@@ -788,17 +796,23 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
               <span aria-hidden>{rtl ? "On" : "Off"}</span>
             </button>
           )}
+          {book.format === "pdf" && reflow.available && <ReflowToggle variant="menu" on={false} onChange={(on) => (reflow.set(on, here), setFitOpen(false))} />}
           <ThemeRow value={themePref} onChange={pickTheme} />
         </div>
       )}
 
       {searchOpen && canSearch && <ReaderSearch query={sq} onQuery={setSq} hits={hits} state={sstate} progress={sprog} note={snote} onGo={goToHit} onClear={clearSearch} />}
-      {typeOpen && book && !pageZoom(book.format) && <TypePanel t={typo} onChange={updateTypo} theme={themePref} onTheme={pickTheme} />}
+      {typeOpen && book && !pageZoom(format) && <TypePanel t={typo} onChange={updateTypo} theme={themePref} onTheme={pickTheme} extra={isPdf && <ReflowToggle variant="panel" on onChange={(on) => (reflow.set(on, here), setTypeOpen(false))} />} />}
 
       <div className="reader__stage" ref={stageRef}>
         {error && <p className="notice">Couldn’t open this book: {error}</p>}
-        {book && book.format === "pdf" && (
-          <PdfView book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} labels={labels} paged={pdfPaged} snapRef={snapRef} onReady={onReady} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+        {book && book.format === "pdf" && !reflow.on && (
+          <PdfView book={book} start={reflow.at ?? start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} smooth={stepping} labels={labels} paged={pdfPaged} snapRef={snapRef} onReady={onReady} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
+        )}
+        {book && book.format === "pdf" && reflow.on && (
+          <Suspense fallback={null}>
+            <PdfReflowView book={book} start={reflow.at ?? start} goRef={goRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} onReport={report} onError={setError} onReady={onReady} zoom={zoom} pinch={pinch} zoomKey={zoomKey} typo={typo} theme={theme} labels={labels} css={bookCss} />
+          </Suspense>
         )}
         {book && book.format !== "pdf" && READABLE.has(book.format) && (
           <FoliateViewer key={`${book.id}:${rtl ? "rtl" : "ltr"}`} snapRef={snapRef} onReady={onReady} rtl={rtl} book={book} start={start} goRef={goRef} onReport={report} onError={setError} zoom={zoom} preview={preview} pinch={pinch} fitRef={fitRef} originRef={originRef} seekRef={seekRef} searchRef={searchRef} thumbRef={thumbRef} zoomKey={zoomKey} typo={typo} theme={theme} marks={marksRef} markList={marks.list} clearSel={clearSel} />
@@ -812,7 +826,7 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
         )}
         {(preview !== null || zoomNote) && (
           <div className="reader__zoom-note" aria-live="polite">
-            {book && pageZoom(book.format) ? "Zoom" : "Text"} {Math.round((preview ?? zoom) * 100)}%
+            {book && pageZoom(format) ? "Zoom" : "Text"} {Math.round((preview ?? zoom) * 100)}%
           </div>
         )}
         {book && !READABLE.has(book.format) && (
@@ -1027,7 +1041,7 @@ function ThemeRow({ value, onChange }: { value: ReaderTheme; onChange: (t: Reade
 }
 
 /** Reading settings for reflowable books: font, line height, margins, justification, layout. */
-function TypePanel({ t, onChange, theme, onTheme }: { t: Typography; onChange: (patch: Partial<Typography>) => void; theme: ReaderTheme; onTheme: (t: ReaderTheme) => void }) {
+function TypePanel({ t, onChange, theme, onTheme, extra }: { t: Typography; onChange: (patch: Partial<Typography>) => void; theme: ReaderTheme; onTheme: (t: ReaderTheme) => void; extra?: React.ReactNode }) {
   const seg = <V extends string>(label: string, value: V, options: [V, string][], set: (v: V) => void) => (
     <div className="reader__type-row" role="group" aria-label={label}>
       <span className="reader__type-label">{label}</span>
@@ -1042,6 +1056,7 @@ function TypePanel({ t, onChange, theme, onTheme }: { t: Typography; onChange: (
   );
   return (
     <div className="reader__type" data-type-menu role="dialog" aria-label="Reading settings">
+      {extra}
       <ThemeRow value={theme} onChange={onTheme} />
       {seg<TypeFont>("Font", t.font, [["book", "Book"], ["serif", "Serif"], ["sans", "Sans"]], (font) => onChange({ font }))}
       <label className="reader__type-row">
