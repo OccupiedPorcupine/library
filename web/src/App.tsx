@@ -348,6 +348,25 @@ export function App() {
     [selected, load, data],
   );
 
+  /**
+   * Books were deleted on the server: out of every open view (the preview, the reader, the selection), off
+   * this device (kept copy, range cache, cached notes), and the shelves and search results reloaded.
+   */
+  const booksDeleted = useCallback(
+    (ids: string[], message: string) => {
+      const gone = new Set(ids);
+      if (reading && gone.has(reading.id)) closeReader();
+      else if (detailId && gone.has(detailId)) closeDetails();
+      setSelected((s) => new Set([...s].filter((id) => !gone.has(id))));
+      void import("./lib/deviceBooks").then(async (d) => {
+        for (const id of ids) await d.forgetBook(id);
+      });
+      void load();
+      setToast(message);
+    },
+    [reading, detailId, closeReader, closeDetails, load],
+  );
+
   // Files go through the upload queue (lib/uploads.ts); the panel that shows it loads on first use.
   const upload = useCallback((files: File[], shelfId?: string) => {
     if (!files.length) return;
@@ -593,6 +612,7 @@ export function App() {
           onChanged={load}
           onRead={(at) => openReader(detailId, at)}
           shelves={data?.shelves.map((s) => ({ id: s.id, name: s.name })) ?? []}
+          onDeleted={(b) => booksDeleted([b.id], `Deleted “${b.title}”.${b.fromFolder ? " Its file is still in your books folder." : ""}`)}
         />
       )}
       {reading && <Reader key={`${reading.id}:${reading.at}`} bookId={reading.id} at={reading.at} onClose={closeReader} onProgress={load} />}

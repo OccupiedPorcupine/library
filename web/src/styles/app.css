@@ -1442,6 +1442,49 @@ a.toc__row:hover {
   display: block;
   overflow-wrap: anywhere;
 }
+/* Delete book, at the foot of the preview: asks in place first, like deleting a shelf. */
+.delete-book__open {
+  color: var(--danger);
+}
+.delete-book__hint {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-s);
+  color: var(--ink-faint);
+}
+.delete-book__confirm {
+  padding: var(--space-4);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-m);
+  background: var(--surface-raised);
+}
+.delete-book__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.delete-book__facts {
+  margin: var(--space-2) 0 0;
+  padding-left: 1.1em;
+  font-size: var(--text-m);
+  line-height: 1.5;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.delete-book__facts li + li {
+  margin-top: var(--space-1);
+}
+.delete-book__error {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-s);
+  color: var(--danger);
+}
+.delete-book__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
 .panel__note {
   position: absolute;
   left: 16px;
