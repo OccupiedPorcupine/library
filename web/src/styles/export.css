@@ -1,0 +1,28 @@
+/* Notes export links (#17), in the reader's marks panel and the all-notes panel. Tokens only. */
+.export-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.export-notes__title {
+  font-size: var(--text-s);
+  color: var(--ink-faint);
+}
+.export-notes__links {
+  display: inline-flex;
+  gap: var(--space-2);
+}
+.export-notes__links .btn {
+  text-decoration: none;
+  color: inherit;
+}
+.export-notes__offline {
+  font-size: var(--text-s);
+  color: var(--ink-faint);
+}
+/* At the end of the reader's list of marks. */
+.marks-panel .export-notes {
+  padding: var(--space-3) 0 var(--space-2);
+}
