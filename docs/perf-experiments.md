@@ -112,6 +112,10 @@ answered by the harness, so your reading positions stay as they are.
 | `PERF_JUMPS` | 8 | contents jumps in `toc` (each followed by two turns), hits visited in `search` |
 | `PERF_SEARCH` | `the` | the word to search for |
 
+Runs made at different times or places (home, outside) can be put in one table afterwards:
+`PERF_OUT=home.json node run.mjs`, then `PERF_OUT=outside.json node run.mjs`, then
+`node run.mjs --report home.json outside.json`.
+
 Every scenario runs in a fresh browser profile, so nothing is cached on the device at its start. Page turns use
 the keyboard, contents jumps and search hits go through the same code as the panels. Slide animations are off
 (reduced motion), so a wait is loading and drawing only.
