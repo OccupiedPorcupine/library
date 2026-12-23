@@ -3,7 +3,7 @@ import type { FoliateView } from "foliate-js/view.js";
 import { api, type BookDetail, type TocEntry } from "../lib/api";
 import { DEFAULT_TYPOGRAPHY, FONT_STACK, LINE_HEIGHT, loadTypography, MARGINS, saveTypography, type TypeFlow, type TypeFont, type TypeMargin, type Typography } from "../lib/typography";
 import { appIsDark, CONTENT, loadThemePref, resolveTheme, saveThemePref, THEMES, type ReaderTheme, type ResolvedTheme } from "../lib/readerTheme";
-import { findInText, MAX_HITS, type BookSearcher, type SearchHit } from "../lib/bookSearch";
+import { findInText, limitSearch, MAX_HITS, sectionsWithHits, type BookSearcher, type SearchHit } from "../lib/bookSearch";
 import { deviceName } from "../lib/device";
 import { type PinchHandlers, type Point, watchPinch } from "../lib/pinch";
 import { wheelSwipe } from "../lib/wheelSwipe";
@@ -1320,16 +1320,29 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
       seekRef.current = (f) => void view.goToFraction(f);
       searchRef.current = {
         async run(query, onHits, onProgress, cancelled) {
-          let found = 0;
-          for await (const r of view.search({ query })) {
-            if (cancelled()) return view.clearSearch();
-            if (r === "done") break;
-            if ("progress" in r) onProgress(r.progress);
-            else {
-              onHits(r.subitems.map((s) => ({ id: s.cfi, label: r.label?.trim() || "", pre: s.excerpt.pre, match: s.excerpt.match, post: s.excerpt.post, target: s.cfi })));
-              found += r.subitems.length;
-              if (found >= MAX_HITS) break;
+          // EPUBs indexed on the server (#71): ask which chapters have the words, then let foliate search just
+          // those, so a hit in chapter 199 costs one chapter's download, not 199. A copy kept on this device
+          // (#13) has every chapter at hand, and may be read offline: it searches them all here as before.
+          const only = book.format === "epub" && !kept && view.book.sections ? await sectionsWithHits(book.id, query) : null;
+          if (cancelled()) return;
+          if (only === "none") return { note: "This book has no searchable text." };
+          if (only?.size === 0) return onProgress(1);
+          const unlimit = only ? limitSearch(view.book.sections!, only) : null;
+          try {
+            let found = 0;
+            for await (const r of view.search({ query })) {
+              if (cancelled()) return view.clearSearch();
+              if (r === "done") break;
+              if ("progress" in r) onProgress(r.progress);
+              else {
+                onHits(r.subitems.map((s) => ({ id: s.cfi, label: r.label?.trim() || "", pre: s.excerpt.pre, match: s.excerpt.match, post: s.excerpt.post, target: s.cfi })));
+                found += r.subitems.length;
+                if (found >= MAX_HITS) break;
+              }
             }
+            if (only) onProgress(1);
+          } finally {
+            unlimit?.();
           }
         },
         go: (hit) => void view.goTo(hit.target),

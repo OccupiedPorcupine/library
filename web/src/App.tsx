@@ -571,7 +571,7 @@ export function App() {
                 {q && answer && answer.text && answer.text.length > 0 && (
                   <section className="search-notes" aria-label="Matching text">
                     <h2>In the text</h2>
-                    <TextHits hits={answer.text} onOpen={(h) => openReader(h.book.id, String(h.page))} />
+                    <TextHits hits={answer.text} onOpen={(h) => openReader(h.book.id, h.at ? encodeURI(h.at) : String(h.page))} />
                   </section>
                 )}
                 {q && answer && answer.notes.length > 0 && (

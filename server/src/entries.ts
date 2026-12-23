@@ -56,12 +56,18 @@ export class ZipUnsupported extends HttpError {
   }
 }
 
-async function readRange(storage: Storage, key: string, start: number, end: number): Promise<Buffer> {
-  const obj = await storage.get(key, { start, end });
-  const chunks: Buffer[] = [];
-  for await (const c of obj.stream) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c as Uint8Array));
-  return Buffer.concat(chunks);
-}
+/** Reads bytes `start` to `end` (inclusive) of a stored file. */
+export type ReadRange = (start: number, end: number) => Promise<Buffer>;
+
+/** Range reads of one stored file through the Storage interface (local, NAS, S3). */
+export const storageRange =
+  (storage: Storage, key: string): ReadRange =>
+  async (start, end) => {
+    const obj = await storage.get(key, { start, end });
+    const chunks: Buffer[] = [];
+    for await (const c of obj.stream) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c as Uint8Array));
+    return Buffer.concat(chunks);
+  };
 
 function decodeName(raw: Buffer, utf8: boolean): string {
   if (utf8) return raw.toString("utf8");
@@ -103,11 +109,11 @@ export function parseDirectory(cd: Buffer, count: number, comment: string, fileS
   return { entries, byName, comment };
 }
 
-/** Reads the zip directory from the end of a stored file with one or two range reads. */
-export async function readDirectory(storage: Storage, key: string, fileSize: number): Promise<ZipDirectory> {
+/** Reads the zip directory from the end of a file with one or two range reads. */
+export async function readDirectory(readRange: ReadRange, fileSize: number): Promise<ZipDirectory> {
   if (fileSize < 22) throw new ZipUnsupported("malformed", "Not a zip file");
   const tailStart = Math.max(0, fileSize - TAIL);
-  const tail = await readRange(storage, key, tailStart, fileSize - 1);
+  const tail = await readRange(tailStart, fileSize - 1);
   let e = -1;
   for (let i = tail.length - 22; i >= 0; i--) {
     if (tail.readUInt32LE(i) === EOCD_SIG && i + 22 + tail.readUInt16LE(i + 20) === tail.length) {
@@ -129,25 +135,25 @@ export async function readDirectory(storage: Storage, key: string, fileSize: num
     cdOffset >= tailStart
       ? tail.subarray(cdOffset - tailStart, cdOffset - tailStart + cdSize)
       : cdSize
-        ? await readRange(storage, key, cdOffset, cdOffset + cdSize - 1)
+        ? await readRange(cdOffset, cdOffset + cdSize - 1)
         : Buffer.alloc(0);
   return parseDirectory(cd, count, comment, fileSize);
 }
 
 /** The bytes of one entry, inflated when it is deflated. */
-export async function readEntry(storage: Storage, key: string, fileSize: number, entry: ZipEntry): Promise<Buffer> {
+export async function readEntry(readRange: ReadRange, fileSize: number, entry: ZipEntry): Promise<Buffer> {
   if (entry.size > MAX_ENTRY_BYTES || entry.csize > MAX_ENTRY_BYTES) throw new ZipUnsupported("too-large", "Entry too large");
   // One read for header plus data. The local extra field can differ from the directory's, so ask for a little more
   // than the likely end and fetch the rest only if the header turns out longer.
   const guess = 30 + Buffer.byteLength(entry.name) + 64 + entry.csize;
   const end = Math.min(fileSize - 1, entry.offset + guess - 1);
-  let buf = await readRange(storage, key, entry.offset, end);
+  let buf = await readRange(entry.offset, end);
   if (buf.length < 30 || buf.readUInt32LE(0) !== LOCAL_SIG) throw new ZipUnsupported("malformed", "Damaged entry header");
   const dataStart = 30 + buf.readUInt16LE(26) + buf.readUInt16LE(28);
   const dataEnd = dataStart + entry.csize;
   if (entry.offset + dataEnd > fileSize) throw new ZipUnsupported("malformed", "Entry runs past the end of the file");
   if (buf.length < dataEnd) {
-    buf = Buffer.concat([buf, await readRange(storage, key, entry.offset + buf.length, entry.offset + dataEnd - 1)]);
+    buf = Buffer.concat([buf, await readRange(entry.offset + buf.length, entry.offset + dataEnd - 1)]);
   }
   const raw = buf.subarray(dataStart, dataEnd);
   if (entry.method === 0) return raw;
@@ -209,7 +215,7 @@ export function registerEntryRoutes(app: FastifyInstance, library: Library, stor
   const open = (id: string) => {
     const book = library.getBook(id);
     if (book.format !== "epub" && book.format !== "cbz") throw new ZipUnsupported("unsupported", "Not a zip-based book");
-    return { book, dir: cache.get(`${book.id}:${book.file_hash}`, () => readDirectory(storage, book.file_key, book.file_size)) };
+    return { book, dir: cache.get(`${book.id}:${book.file_hash}`, () => readDirectory(storageRange(storage, book.file_key), book.file_size)) };
   };
   const matches = (header: string | undefined, etag: string) => !!header && header.split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
 
@@ -248,7 +254,7 @@ export function registerEntryRoutes(app: FastifyInstance, library: Library, stor
     const etag = `"${book.file_hash}-${crypto.createHash("sha1").update(name).digest("hex").slice(0, 16)}${w ? `-w${w}` : ""}"`;
     reply.header("ETag", etag).header("Cache-Control", immutable);
     if (matches(req.headers["if-none-match"], etag)) return reply.status(304).send();
-    const data = await readEntry(storage, book.file_key, book.file_size, entry);
+    const data = await readEntry(storageRange(storage, book.file_key), book.file_size, entry);
     if (w) {
       const done = await resizeSlot();
       try {
