@@ -3781,7 +3781,7 @@ button.toc__row:focus-visible .toc__go {
 }
 .anim-select {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  grid-template-columns: 8em minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
   color: var(--ink-soft);

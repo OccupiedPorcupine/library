@@ -156,7 +156,7 @@ function SlotSection<S extends Slot>({ slot, labs }: { slot: S; labs: boolean })
                 <Button size="s" onClick={() => void play(m)}>
                   Preview
                 </Button>
-                <Button size="s" variant={inUse === m.id ? "default" : "primary"} disabled={inUse === m.id} onClick={() => setPref(SLOT_PREF[slot], m.id)}>
+                <Button size="s" disabled={inUse === m.id} onClick={() => setPref(SLOT_PREF[slot], m.id)}>
                   {inUse === m.id ? "Chosen" : "Use"}
                 </Button>
               </div>

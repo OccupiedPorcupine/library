@@ -20,7 +20,7 @@ const lamplight: ShelfAmbience = {
     // Behind the books, in front of the wall.
     stage.insertBefore(lamp, stage.querySelector(".stage__books"));
     const anim = lamp.animate(
-      { transform: ["translateX(-18%)", "translateX(18%)"], opacity: [0.1, 0.22] },
+      { transform: ["translateX(-18%)", "translateX(18%)"], opacity: [0.16, 0.32] },
       // Each shelf starts at a different point, so they don't move in step.
       { duration: 11000, delay: -Math.random() * 11000, direction: "alternate", iterations: Infinity, easing: "ease-in-out" },
     );
