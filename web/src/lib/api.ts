@@ -86,15 +86,22 @@ export interface Shelf {
   books: Book[];
 }
 
-/** A page of a PDF that contains the search words, with the text around the match (#70). */
+/**
+ * A page of a PDF (#70), or a section of an EPUB (#71), that contains the search words, with the text
+ * around the match. For an EPUB `page` is the section's index in foliate's `book.sections`.
+ */
 export interface PageTextHit {
   page: number;
   pre: string;
   match: string;
   post: string;
+  /** EPUBs: the chapter the section belongs to. */
+  chapter?: string;
 }
 export interface TextHit extends PageTextHit {
   book: Pick<Book, "id" | "title" | "author" | "coverUrl" | "spineColor">;
+  /** EPUBs: where to open the book (the section's path). PDFs open at `page`. */
+  at?: string;
 }
 
 /** A highlight (with its note) and the book it belongs to. */
@@ -249,7 +256,10 @@ export const api = {
   setPageLabels: (id: string, first: number, roman: boolean) =>
     fetch(`/api/books/${id}/page-labels`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ first, roman }) }).then((r) => json<LabelInfo>(r)),
   clearPageLabels: (id: string) => fetch(`/api/books/${id}/page-labels`, { method: "DELETE" }).then((r) => (r.ok ? undefined : Promise.reject(new Error(`${r.status}`)))),
-  /** Search inside one PDF on the server (#70). `state` is "pending" before its text is extracted, "none" for a scan. */
+  /**
+   * Search inside one PDF (#70) or EPUB (#71) on the server. `state` is "pending" before its text is
+   * extracted, "none" when it has none. EPUB hits are every matching section, in book order.
+   */
   bookSearch: (id: string, q: string, signal?: AbortSignal) =>
     fetch(`/api/books/${id}/search?${new URLSearchParams({ q })}`, { signal }).then((r) => json<{ state: "ready" | "pending" | "none"; hits: PageTextHit[] }>(r)),
   /** Every highlight with its book, optionally filtered by text, colour or book. */
