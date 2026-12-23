@@ -38,6 +38,22 @@ test("the owner account can't be created through Cloudflare, only over the tailn
   }
 });
 
+test("guesses sent all at once can't get past the login limit", async () => {
+  const { app } = await buildApp(testConfig(), { logger: false, background: false });
+  try {
+    await app.inject({ method: "POST", url: "/api/auth/setup", payload: TEST_USER });
+    const bad = { ...TEST_USER, password: "not the password" };
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => app.inject({ method: "POST", url: "/api/auth/login", payload: bad, remoteAddress: "10.0.0.7" })),
+    );
+    const codes = results.map((r) => r.statusCode);
+    assert.equal(codes.filter((c) => c === 401).length, 5, codes.join(","));
+    assert.equal(codes.filter((c) => c === 429).length, 15);
+  } finally {
+    await app.close();
+  }
+});
+
 test("the session cookie is Secure through Cloudflare even without a trusted proxy, and lasts SESSION_DAYS", async () => {
   const config = testConfig();
   config.trustProxy = false;

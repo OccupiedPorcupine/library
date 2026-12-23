@@ -157,16 +157,16 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
       reply.header("Retry-After", String(Math.max(1, retry)));
       throw new HttpError(429, "Too many failed attempts. Try again later.");
     }
+    // Count the attempt as a failure before the slow check, so many guesses sent at once can't all get past the
+    // limit while the first ones are still being verified. A correct password clears it below.
+    failures.set(ip, [...recent, Date.now()]);
     const username = req.body.username.trim();
     const user = db.prepare("SELECT id, password_hash FROM users WHERE username = ?").get(username) as
       | { id: string; password_hash: string }
       | undefined;
     // Verify even for an unknown name so timing doesn't reveal whether the username exists.
     const ok = await argonVerify(user?.password_hash ?? (await dummyHash()), req.body.password).catch(() => false);
-    if (!user || !ok) {
-      failures.set(ip, [...recent, Date.now()]);
-      throw new HttpError(401, "Wrong username or password");
-    }
+    if (!user || !ok) throw new HttpError(401, "Wrong username or password");
     failures.delete(ip);
     createSession(req, reply, user.id);
     return { ok: true, username };
