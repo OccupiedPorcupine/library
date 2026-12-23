@@ -61,8 +61,12 @@ export function registerSecurityHeaders(app: FastifyInstance, webDist: string) {
     reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
     // Only over HTTPS (tailscale serve, Cloudflare): browsers ignore it on plain HTTP anyway.
     if (req.protocol === "https") reply.header("Strict-Transport-Security", "max-age=31536000");
-    if (isApi(req)) reply.header("Content-Security-Policy", API_CSP);
-    else if (/^text\/html/i.test(String(reply.getHeader("content-type") ?? ""))) reply.header("Content-Security-Policy", pageCsp);
+    if (isApi(req)) {
+      reply.header("Content-Security-Policy", API_CSP);
+      // Everything under /api is behind the login. Routes that may be cached (book files, covers, chapters) say so
+      // with "private, ...", which no shared cache stores; the rest must not be stored anywhere, Cloudflare included.
+      if (!reply.hasHeader("cache-control")) reply.header("Cache-Control", "private, no-store");
+    } else if (/^text\/html/i.test(String(reply.getHeader("content-type") ?? ""))) reply.header("Content-Security-Policy", pageCsp);
     return payload;
   });
 }

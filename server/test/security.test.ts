@@ -86,3 +86,30 @@ test("no response reflects an Origin back as CORS", async () => {
     await app.close();
   }
 });
+
+test("every API response is private: JSON and errors are never stored, files only by the browser", async () => {
+  const { app } = await buildApp(testConfig(), { logger: false, background: false });
+  try {
+    const anonymous = await app.inject({ url: "/api/library" });
+    assert.equal(anonymous.statusCode, 401);
+    assert.equal(anonymous.headers["cache-control"], "no-store");
+    await signIn(app);
+    const upload = await app.inject({
+      method: "POST",
+      url: "/api/books",
+      headers: { "content-type": "multipart/form-data; boundary=x" },
+      payload: `--x\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"\r\nContent-Type: text/plain\r\n\r\nHello there, this is a book.\r\n--x--\r\n`,
+    });
+    const id = upload.json().results[0].book.id as string;
+    for (const url of ["/api/library", "/api/health", "/api/auth/status", `/api/books/${id}`, "/api/books/missing", "/api/nope"]) {
+      const cc = String((await app.inject({ url })).headers["cache-control"]);
+      assert.ok(cc === "private, no-store" || cc === "no-store", `${url}: ${cc}`);
+    }
+    const file = await app.inject({ url: `/api/books/${id}/file` });
+    assert.equal(file.statusCode, 200);
+    assert.equal(file.headers["cache-control"], "private, max-age=31536000, immutable");
+    assert.equal(file.headers["x-content-type-options"], "nosniff");
+  } finally {
+    await app.close();
+  }
+});
