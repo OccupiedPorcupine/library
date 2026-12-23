@@ -58,6 +58,7 @@ function StorageScan({ onScanned }: { onScanned?: (imported: number) => void }) 
             result.imported ? `Added ${plural(result.imported, "book")}` : "No new books",
             result.copying && `${plural(result.copying, "file")} still copying`,
             result.skipped && `${result.skipped} already in the library`,
+            result.deleted && `${plural(result.deleted, "file")} of deleted books left out`,
             result.rejected.length && `${result.rejected.length} can’t be imported`,
             result.errors.length && `${plural(result.errors.length, "file")} couldn’t be read`,
           ]

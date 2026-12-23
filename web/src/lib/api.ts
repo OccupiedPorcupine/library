@@ -22,6 +22,8 @@ export interface Book {
   tags?: string[];
   /** The original's format when the book is read from a converted EPUB (#15); `format` is then "epub". */
   convertedFrom?: string | null;
+  /** The file was put into the books folder by hand, not uploaded: deleting the book leaves the file there. */
+  fromFolder?: boolean;
 }
 
 /** What a storage scan found (#3). */
@@ -35,6 +37,8 @@ export interface ScanResult {
   errors: { file: string; reason: string }[];
   /** How many files were still being copied in; they are added once the copy is done. */
   copying?: number;
+  /** Files of books you deleted, left out. */
+  deleted?: number;
 }
 
 export interface TocEntry {
@@ -243,6 +247,20 @@ export const api = {
     form.append("cover", file, file.name);
     return fetch(`/api/books/${id}/cover`, { method: "PUT", body: form }).then((r) => json<BookDetail>(r));
   },
+
+  /**
+   * Deletes the book on the server, with its highlights, notes and bookmarks. An uploaded file is deleted; one
+   * put into the books folder by hand stays there. Needs a connection: it is never queued for later.
+   */
+  deleteBook: (id: string) =>
+    fetch(`/api/books/${id}`, { method: "DELETE" }).then(
+      async (r) => {
+        if (!r.ok) await json(r);
+      },
+      (e: unknown) => {
+        throw e instanceof TypeError ? new Error("You’re offline. Deleting a book needs a connection.") : e;
+      },
+    ),
 
   /** Move books to a shelf (from one shelf, or none for an add). `to: null` takes them off `from`. */
   moveBooks: (bookIds: string[], to: string | null, from?: string | null, position?: number) =>
