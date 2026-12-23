@@ -11,6 +11,8 @@
  * an old server, a network error before the book is up), and the caller then downloads the whole file as before.
  */
 
+import { ahead as aheadPolicy } from "./perfDebug";
+
 interface EntryInfo {
   name: string;
   size: number;
@@ -115,8 +117,10 @@ async function makeLoader(id: string): Promise<Loader> {
 /** Fetches the neighbours of the section being read. Called when the reader moves, not when a section loads, so thumbnails don't trigger it. */
 function addPrefetch(book: RemoteBook, warm: (s: Section) => void) {
   book.prefetch = (i) => {
-    for (let k = 1; k <= AHEAD; k++) if (book.sections[i + k]) warm(book.sections[i + k]!);
-    for (let k = 1; k <= BEHIND; k++) if (book.sections[i - k]) warm(book.sections[i - k]!);
+    // The direction-aware look-ahead of experiment #75 when it is switched on (perfDebug.ts), else the fixed one.
+    const [ahead, behind] = aheadPolicy?.span(i) ?? [AHEAD, BEHIND];
+    for (let k = 1; k <= ahead; k++) if (book.sections[i + k]) warm(book.sections[i + k]!);
+    for (let k = 1; k <= behind; k++) if (book.sections[i - k]) warm(book.sections[i - k]!);
   };
 }
 

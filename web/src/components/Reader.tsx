@@ -15,7 +15,7 @@ import type { TextBook } from "../lib/textBook";
 import { attachFoliateMarks, onPage, pageStart } from "../lib/foliateMarks";
 import { drawPdfMarks, paintSearch, searchWords, textLayer, watchPdfSelection } from "../lib/pdfMarks";
 import { ReaderSearch } from "./ReaderSearch";
-import { loadPerfTools, perf } from "../lib/perfDebug";
+import { ahead, loadPerfTools, perf } from "../lib/perfDebug";
 import { PageLabels } from "../lib/pageLabels";
 import { serial, ThumbStrip, type ThumbSource } from "./ThumbStrip";
 import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu, ThumbsIcon } from "./Marks";
@@ -1585,6 +1585,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       anchor.current = n;
       setCur(n);
       report(n);
+      if (ahead && doc) ahead.pdfMoved(doc, n);
     },
     [doc, report],
   );
