@@ -16,6 +16,12 @@ export const uncacheAnnotation = (id: string) => dbDelete("annotations", id).cat
 const EPOCH = "1970-01-01T00:00:00.000Z";
 const cursorKey = (bookId: string) => `ann:${bookId}`;
 
+/** Forgets a book's annotations and where its last pull got to (the book was deleted). */
+export async function uncacheBook(bookId: string): Promise<void> {
+  for (const a of await cachedAnnotations(bookId)) await uncacheAnnotation(a.id);
+  await dbDelete("sync", cursorKey(bookId)).catch(() => {});
+}
+
 /**
  * Fetches what changed on the server since the last pull and folds it into the copy. Items with changes
  * still waiting in the outbox are left alone (they are about to be sent, and win by their own time).

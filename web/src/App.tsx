@@ -348,6 +348,51 @@ export function App() {
     [selected, load, data],
   );
 
+  /**
+   * Books were deleted on the server: out of every open view (the preview, the reader, the selection), off
+   * this device (kept copy, range cache, cached notes), and the shelves and search results reloaded.
+   */
+  const booksDeleted = useCallback(
+    (ids: string[], message: string) => {
+      const gone = new Set(ids);
+      if (reading && gone.has(reading.id)) closeReader();
+      else if (detailId && gone.has(detailId)) closeDetails();
+      setSelected((s) => new Set([...s].filter((id) => !gone.has(id))));
+      void import("./lib/deviceBooks").then(async (d) => {
+        for (const id of ids) await d.forgetBook(id);
+      });
+      void load();
+      setToast(message);
+    },
+    [reading, detailId, closeReader, closeDetails, load],
+  );
+
+  /** Deletes every picked book, one request each; the ones that fail stay picked, with why. */
+  const deleteSelected = useCallback(async () => {
+    const ids = [...selected];
+    const done: string[] = [];
+    let reason = "";
+    for (const id of ids) {
+      try {
+        await api.deleteBook(id);
+        done.push(id);
+      } catch (e) {
+        reason = (e as Error).message;
+        // No connection: the rest would fail the same way.
+        if (!navigator.onLine) break;
+      }
+    }
+    const failed = ids.length - done.length;
+    const message = [
+      done.length && `Deleted ${done.length} ${done.length === 1 ? "book" : "books"}.`,
+      failed && `Couldn’t delete ${failed}: ${reason}`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    if (done.length) booksDeleted(done, message);
+    else setToast(message);
+  }, [selected, booksDeleted]);
+
   // Files go through the upload queue (lib/uploads.ts); the panel that shows it loads on first use.
   const upload = useCallback((files: File[], shelfId?: string) => {
     if (!files.length) return;
@@ -593,6 +638,7 @@ export function App() {
           onChanged={load}
           onRead={(at) => openReader(detailId, at)}
           shelves={data?.shelves.map((s) => ({ id: s.id, name: s.name })) ?? []}
+          onDeleted={(b) => booksDeleted([b.id], `Deleted “${b.title}”.${b.fromFolder ? " Its file is still in your books folder." : ""}`)}
         />
       )}
       {reading && <Reader key={`${reading.id}:${reading.at}`} bookId={reading.id} at={reading.at} onClose={closeReader} onProgress={load} />}
@@ -631,9 +677,11 @@ export function App() {
       {selecting && data && (
         <SelectionBar
           count={selected.size}
+          fromFolder={[...selected].filter((id) => booksById.get(id)?.fromFolder).length}
           shelves={data.shelves.map((s) => ({ id: s.id, name: s.name }))}
           onTag={tagSelected}
           onMove={moveSelected}
+          onDelete={deleteSelected}
           onClear={() => setSelected(new Set())}
           onDone={endSelecting}
         />

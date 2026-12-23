@@ -3,6 +3,7 @@ import { KeepDownloaded } from "./KeepDownloaded";
 import { ConvertAction } from "./ConvertAction";
 import { PageNumbers } from "./PageNumbers";
 import { Chip } from "./ui";
+import { DeleteBook } from "./DeleteBook";
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { api, type BookDetail, type FieldSource, type MetadataPatch, type TocEntry } from "../lib/api";
 import { isLight } from "../lib/color";
@@ -18,6 +19,8 @@ interface Props {
   onRead: (at?: string) => void;
   /** All shelves, for the "On shelves" picker. */
   shelves: { id: string; name: string }[];
+  /** The book was deleted: take it out of every view. */
+  onDeleted: (book: BookDetail) => void;
 }
 
 const SOURCE_NAMES: Record<FieldSource, string> = {
@@ -53,7 +56,7 @@ const POLL_TRIES = 8;
  * A porcelain side panel with everything known about a book: cover, details,
  * description, subjects and table of contents, with an edit mode for fixing anything.
  */
-export function BookPanel({ bookId, onClose, onChanged, onRead, shelves }: Props) {
+export function BookPanel({ bookId, onClose, onChanged, onRead, shelves, onDeleted }: Props) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -95,7 +98,8 @@ export function BookPanel({ bookId, onClose, onChanged, onRead, shelves }: Props
     const prev = document.activeElement as HTMLElement | null;
     panelRef.current?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // Not when something inside (the delete question) already took the Escape for itself.
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
       if (e.key === "Tab" && panelRef.current) {
         const f = panelRef.current.querySelectorAll<HTMLElement>("button, a[href], input, textarea, select, [tabindex='0']");
         const first = f[0];
@@ -208,6 +212,7 @@ export function BookPanel({ bookId, onClose, onChanged, onRead, shelves }: Props
                 setNote((e as Error).message);
               }
             }}
+            onDeleted={() => onDeleted(book)}
           />
         )}
         {book && editing && (
@@ -245,6 +250,7 @@ function View({
   shelves,
   onShelves,
   onTags,
+  onDeleted,
 }: {
   book: BookDetail;
   busy: string;
@@ -256,6 +262,7 @@ function View({
   shelves: { id: string; name: string }[];
   onShelves: (ids: string[]) => void;
   onTags: (name: string, remove: boolean) => Promise<void>;
+  onDeleted: () => void;
 }) {
   const [more, setMore] = useState(false);
   const pct = Math.round((book.finishedAt ? 1 : book.progress) * 100);
@@ -417,6 +424,8 @@ function View({
           : ""}
         <span className="panel__file">{book.fileName}</span>
       </p>
+
+      <DeleteBook key={book.id} book={book} onDeleted={onDeleted} />
       </div>
     </div>
   );

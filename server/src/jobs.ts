@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
-import type { BookRow, Db } from "./db.js";
+import { ownsFile, type BookRow, type Db } from "./db.js";
 import { CONTENT_TYPES } from "./formats/index.js";
 import type { Storage } from "./storage/index.js";
 
@@ -166,6 +166,8 @@ export class BookJobs {
       if (!this.pending(book).includes(step) || this.failed.has(`${id}:${step.name}`)) continue;
       try {
         const res = await step.run(this.context(book));
+        // Deleted while the step ran: nothing to record (its rows went with the book).
+        if (!this.exists(id)) return;
         if (res.status !== "unavailable") {
           this.db
             .prepare(
@@ -176,15 +178,24 @@ export class BookJobs {
             .run(id, step.name, step.version, res.note ? `${res.status}: ${res.note}` : res.status);
         }
       } catch (e) {
+        if (!this.exists(id)) return;
         this.failed.add(`${id}:${step.name}`);
         this.opts.log?.(`step ${step.name} for ${id}`, e);
       }
     }
   }
 
+  private exists = (id: string) => !!this.db.prepare("SELECT 1 FROM books WHERE id = ?").get(id);
+
   private async swap(book: BookRow, size: number, write: () => Promise<void>): Promise<void> {
-    if (!this.db.prepare("SELECT 1 FROM books WHERE id = ?").get(book.id)) throw new Error("book was deleted");
+    if (!this.exists(book.id)) throw new Error("book was deleted");
     await write();
+    if (!this.exists(book.id)) {
+      // Deleted while the new file was being written: the write put an uploaded book's file back, so take it
+      // away again (a file in the owner's books folder is theirs, and stays).
+      if (ownsFile(book)) await this.storage.delete(book.file_key).catch((e) => this.opts.log?.(`removing ${book.file_key}`, e));
+      throw new Error("book was deleted");
+    }
     this.db.prepare("UPDATE books SET file_size = ?, file_version = file_version + 1 WHERE id = ?").run(size, book.id);
   }
 

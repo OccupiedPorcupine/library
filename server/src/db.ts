@@ -68,6 +68,12 @@ export interface BookRow {
   original_progress: number | null;
 }
 
+/**
+ * Whether the app made the book's file: an upload is stored at `books/<id>/<name>`. A file a scan found in
+ * the books folder keeps the path it was put at, which is the owner's to manage: deleting the book leaves it.
+ */
+export const ownsFile = (b: Pick<BookRow, "id" | "file_key">) => b.file_key.startsWith(`books/${b.id}/`);
+
 export interface ShelfSuggestionRow {
   id: string;
   name: string;
@@ -268,6 +274,21 @@ const MIGRATIONS: string[] = [
   ALTER TABLE books ADD COLUMN convert_error TEXT;
   ALTER TABLE books ADD COLUMN original_locator TEXT;
   ALTER TABLE books ADD COLUMN original_progress REAL;
+  `,
+  // Deleted books: one row per book the owner deleted, so a storage scan doesn't import it again from a file
+  // that is still in the books folder (one they put there themselves, which deleting leaves alone). Matched by
+  // content hash, or by path and size (the job may have rewritten the file, so its hash no longer matches).
+  // Uploading the same file through the app again removes the row.
+  `
+  CREATE TABLE deleted_books (
+    file_hash  TEXT PRIMARY KEY,
+    file_key   TEXT NOT NULL,
+    file_size  INTEGER NOT NULL,
+    book_id    TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX deleted_books_key ON deleted_books(file_key);
   `,
 ];
 

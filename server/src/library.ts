@@ -2,7 +2,7 @@ import { effectiveLabels, type LabelSummary } from "./pageLabels.js";
 import crypto from "node:crypto";
 import path from "node:path";
 import type { Readable } from "node:stream";
-import type { BookRow, Db, ShelfRow, ShelfSuggestionRow } from "./db.js";
+import { ownsFile, type BookRow, type Db, type ShelfRow, type ShelfSuggestionRow } from "./db.js";
 import { importProblem } from "./formats/drm.js";
 import { CONTENT_TYPES, detectFormat, extractMeta, isConvertOnly, isSupported, titleFromFileName, type TocEntry } from "./formats/index.js";
 import { CONVERTED_PREFIX, readingCopy } from "./convert/readingCopy.js";
@@ -45,6 +45,8 @@ export interface BookDto {
   tags?: string[];
   /** The original's format when the book is read from a converted EPUB (#15); `format` is then "epub". */
   convertedFrom: string | null;
+  /** The file was put into the books folder by hand, not uploaded: deleting the book leaves the file there. */
+  fromFolder: boolean;
 }
 
 /** Everything the detail panel shows. */
@@ -113,6 +115,7 @@ export function toDto(b: BookRow): BookDto {
     progressUpdatedAt: b.progress_updated_at,
     addedAt: b.added_at,
     convertedFrom: r === b ? null : b.format,
+    fromFolder: !ownsFile(b),
   };
 }
 
@@ -199,6 +202,8 @@ export interface ScanResult {
   errors: { file: string; reason: string }[];
   /** How many files were still being copied in; the next scan takes them. */
   copying?: number;
+  /** Files of books the owner deleted, left out (see `deleted_books`). */
+  deleted?: number;
 }
 
 /** "Recently added" covers this many days. */
@@ -295,6 +300,8 @@ export class Library {
     const hash = crypto.createHash("sha256").update(data).digest("hex");
     const existing = this.db.prepare("SELECT * FROM books WHERE file_hash = ?").get(hash) as BookRow | undefined;
     if (existing) return { book: toDto(existing), duplicate: true };
+    // Uploading a deleted book again is asking for it back: scans may take its file again too.
+    this.db.prepare("DELETE FROM deleted_books WHERE file_hash = ?").run(hash);
 
     const id = crypto.randomUUID();
     const fileKey = `books/${id}/${safeName(fileName)}`;
@@ -371,7 +378,14 @@ export class Library {
     );
     const isKnown = this.db.prepare("SELECT 1 FROM books WHERE file_key = ?");
     const hashKnown = this.db.prepare("SELECT 1 FROM books WHERE file_hash = ?");
+    // A deleted book's file: the same content, or still at the same path at the size it had (the job may have
+    // rewritten it, so the hash no longer matches); an uploaded file at any size (only the app writes there).
+    const hashDeleted = this.db.prepare("SELECT 1 FROM deleted_books WHERE file_hash = ?");
+    const atDeletedPath = this.db.prepare("SELECT book_id, file_size FROM deleted_books WHERE file_key = ?");
+    const deletedHere = (key: string, size: number) =>
+      (atDeletedPath.all(key) as { book_id: string; file_size: number }[]).some((d) => d.file_size === size || ownsFile({ id: d.book_id, file_key: key }));
     const result: ScanResult = { imported: 0, skipped: 0, rejected: [], errors: [] };
+    const leftOut = () => (result.deleted = (result.deleted ?? 0) + 1);
     const listed = new Set<string>();
     for await (const obj of this.storage.list("")) {
       if (this.closed) break;
@@ -379,6 +393,10 @@ export class Library {
       listed.add(obj.key);
       // Being uploaded right now, or added since the scan started.
       if (this.adding.has(obj.key) || isKnown.get(obj.key)) continue;
+      if (deletedHere(obj.key, obj.size)) {
+        leftOut();
+        continue;
+      }
       const seen = this.scanSeen.get(obj.key);
       if (seen?.size === obj.size) {
         if (seen.reason) {
@@ -387,6 +405,10 @@ export class Library {
         }
         if (seen.hash && hashKnown.get(seen.hash)) {
           result.skipped++;
+          continue;
+        }
+        if (seen.hash && hashDeleted.get(seen.hash)) {
+          leftOut();
           continue;
         }
       }
@@ -405,6 +427,11 @@ export class Library {
         if (hashKnown.get(hash)) {
           this.scanSeen.set(obj.key, { size: obj.size, hash });
           result.skipped++;
+          continue;
+        }
+        if (hashDeleted.get(hash)) {
+          this.scanSeen.set(obj.key, { size: obj.size, hash });
+          leftOut();
           continue;
         }
         const format = detectFormat(obj.key, data.subarray(0, 128));
@@ -467,6 +494,11 @@ export class Library {
     const old = this.getBook(id).cover_key;
     const key = `covers/${id}.${type.ext}`;
     await this.storage.put(key, data, type.contentType);
+    // Deleted meanwhile (an online lookup takes a while): don't leave its cover behind.
+    if (!this.db.prepare("SELECT 1 FROM books WHERE id = ?").get(id)) {
+      await this.storage.delete(key).catch(() => {});
+      throw new HttpError(404, "Book not found");
+    }
     if (old && old !== key) await this.storage.delete(old).catch(() => {});
     const spine = await spineColorFromCover(data);
     this.db
@@ -1047,13 +1079,41 @@ export class Library {
     this.queue = [];
   }
 
-  async deleteBook(id: string): Promise<void> {
+  /**
+   * Deletes a book: its row and everything tied to it (highlights, notes, bookmarks, tags, shelf places, search
+   * text, page numbers, job records: foreign keys and triggers), its cover, converted copy and previews.
+   * The book file itself is deleted only when the app made it (an upload, see `ownsFile`); a file found in the
+   * books folder stays where the owner put it. Either way the book is remembered as deleted, so a scan
+   * doesn't bring it back. Returns whether the file was deleted.
+   */
+  async deleteBook(id: string): Promise<{ fileDeleted: boolean }> {
     const b = this.getBook(id);
-    this.db.prepare("DELETE FROM books WHERE id = ?").run(id);
-    await this.storage.delete(b.file_key);
-    if (b.cover_key) await this.storage.delete(b.cover_key);
-    if (b.converted_key) await this.storage.delete(b.converted_key);
+    const fileDeleted = ownsFile(b);
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO deleted_books (file_hash, file_key, file_size, book_id, title) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(file_hash) DO UPDATE SET file_key = excluded.file_key, file_size = excluded.file_size,
+             book_id = excluded.book_id, title = excluded.title, deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        )
+        .run(b.file_hash, b.file_key, b.file_size, b.id, b.title);
+      this.db.prepare("DELETE FROM books WHERE id = ?").run(id);
+      // Suggested shelves list their books in JSON, out of reach of the foreign keys.
+      const suggestions = this.db.prepare("SELECT id, book_ids FROM shelf_suggestions WHERE instr(book_ids, ?) > 0").all(id) as ShelfSuggestionRow[];
+      for (const s of suggestions) {
+        const ids = (JSON.parse(s.book_ids) as string[]).filter((x) => x !== id);
+        this.db.prepare("UPDATE shelf_suggestions SET book_ids = ? WHERE id = ?").run(JSON.stringify(ids), s.id);
+      }
+    })();
+    this.queue = this.queue.filter((q) => q !== id);
+    this.queued.delete(id);
+    // The row is gone, so a file that can't be removed now is only left over, never shown again.
+    const remove = (key: string) => this.storage.delete(key).catch((e) => this.opts.log?.(`removing ${key}`, e));
+    if (fileDeleted) await remove(b.file_key);
+    if (b.cover_key) await remove(b.cover_key);
+    if (b.converted_key) await remove(b.converted_key);
     await Promise.resolve(this.opts.onBookDeleted?.(id)).catch((e) => this.opts.log?.("removing derived files", e));
+    return { fileDeleted };
   }
 
   /**
