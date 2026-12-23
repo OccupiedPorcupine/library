@@ -2,20 +2,35 @@ import type { FastifyInstance } from "fastify";
 import type { Db } from "./db.js";
 
 /**
- * Display preferences that follow the user from device to device (#19): the theme and whether unread
- * books are dimmed. Each setting is last-write-wins on its own, by the time the client says it was
+ * Display preferences that follow the user from device to device (#19): the theme, whether unread
+ * books are dimmed, and the animation module picked for each slot (#18). Each setting is last-write-wins on its own, by the time the client says it was
  * changed (capped at the server clock, as reading progress does it, #7), so a theme picked on the phone
  * and a dimming change made on the laptop both survive.
  */
 
 /** The settings the server keeps, with the JSON schema of each value. Unknown keys are dropped. */
+const ANIMATION = { type: "string", pattern: "^[a-z0-9-]{1,40}$" } as const;
 const PREF_SCHEMAS = {
   theme: { enum: ["system", "light", "dark"] },
   dimByProgress: { type: "boolean" },
+  // Module ids (web/src/animations/registry.ts). Not checked against the list, so a newer client's
+  // module survives an older one; the web app uses the default for an id it doesn't know.
+  animOpen: ANIMATION,
+  animTurn: ANIMATION,
+  animShelf: ANIMATION,
+  /** Experimental animation modules are listed. */
+  labs: { type: "boolean" },
 } as const;
 
 export type PrefKey = keyof typeof PREF_SCHEMAS;
-export type Prefs = { theme?: "system" | "light" | "dark"; dimByProgress?: boolean };
+export type Prefs = {
+  theme?: "system" | "light" | "dark";
+  dimByProgress?: boolean;
+  animOpen?: string;
+  animTurn?: string;
+  animShelf?: string;
+  labs?: boolean;
+};
 
 export interface PrefsDto {
   prefs: Prefs;
