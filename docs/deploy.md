@@ -42,6 +42,8 @@ To build from source instead (development, or a fork): `docker compose -f docker
 
 The container listens on `127.0.0.1:8080` only.
 
+Optional: to read DOCX, RTF, DJVU (text layer only) and other formats, or to fix old MOBI files, add the Calibre converter sidecar with `docker compose --profile converter up -d --build` and `CONVERTER_URL=http://converter:8080` in `.env`. See [conversion.md](conversion.md).
+
 ## 4. Put it on the tailnet
 
 ```sh
