@@ -18,6 +18,8 @@ export const MODULES: AnimationModule[] = [
 
   { slot: "turn", id: "default", name: "Slide", description: "Pages slide across and follow your finger.", load: builtin("turn", "default") },
   { slot: "turn", id: "none", name: "Off", description: "Pages change at once.", load: builtin("turn", "none") },
+  { slot: "turn", id: "fade", name: "Fade", description: "The new page fades up in place.", load: () => import("./turn/fade") },
+  { slot: "turn", id: "lift", name: "Page lift", description: "The new page settles down from its spine, like a turned leaf.", experimental: true, load: () => import("./turn/lift") },
 
   { slot: "shelf", id: "default", name: "Standard", description: "The shelves as they are.", load: builtin("shelf", "default") },
   { slot: "shelf", id: "none", name: "Off", description: "Nothing added to the shelves.", load: builtin("shelf", "none") },
