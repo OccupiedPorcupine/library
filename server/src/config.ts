@@ -67,6 +67,8 @@ export const config = {
   publicUrl: (process.env.PUBLIC_URL || "").replace(/\/+$/, "") || undefined,
   /** Keep a Markdown file of each book's notes in this folder (#17); off when empty. */
   exportDir: process.env.EXPORT_DIR ? path.resolve(process.env.EXPORT_DIR) : undefined,
+  /** Experiment #74: time storage reads per request, as a Server-Timing header and/or a log line. Off by default. */
+  storageTiming: { header: env("STORAGE_TIMING", "false") === "true", log: env("STORAGE_TIMING_LOG", "false") === "true" },
   /** Look for new files in storage this often (#3); 0 turns the periodic scan off. */
   scanIntervalMinutes: Math.max(0, Number(env("SCAN_INTERVAL_MINUTES", "30"))) || 0,
   /** Scan storage after every upload, through the app or into the storage folder (#105). */

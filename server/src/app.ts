@@ -23,13 +23,18 @@ import { registerPrefsRoutes } from "./prefs.js";
 import { registerNotesExport } from "./notesExportRoutes.js";
 import { startPeriodicScan, type PeriodicScan } from "./scanner.js";
 import { startSyncer, type Syncer } from "./syncer.js";
+import { registerStorageTiming, timedStorage } from "./storageTiming.js";
 
 export async function buildApp(
   config: Config,
   opts: { storage?: Storage; logger?: boolean; fetch?: typeof fetch; background?: boolean } = {},
 ) {
   const app = Fastify({ logger: opts.logger ?? true, trustProxy: config.trustProxy });
-  const storage = opts.storage ?? createStorage(config.storage);
+  // Storage timing for experiment #74 (STORAGE_TIMING, off by default): wraps the storage and adds a Server-Timing header.
+  const timing = config.storageTiming.header || config.storageTiming.log;
+  const rawStorage = opts.storage ?? createStorage(config.storage);
+  const storage = timing ? timedStorage(rawStorage) : rawStorage;
+  if (timing) registerStorageTiming(app, config.storageTiming);
   await storage.check();
   const db = openDb(config.dbPath);
   // The per-book background job (#69): uploads run straight away, existing books are queued at startup.
