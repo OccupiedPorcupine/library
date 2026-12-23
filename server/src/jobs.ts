@@ -99,11 +99,16 @@ export class BookJobs {
     private opts: BookJobsOptions = {},
   ) {}
 
-  /** Queues a book (a new upload) and starts the job if it isn't running. */
-  enqueue(id: string): void {
-    if (this.closed || this.queued.has(id)) return;
+  /** Queues a book (a new upload) and starts the job if it isn't running. `first`: ahead of the others (someone is waiting, #15). */
+  enqueue(id: string, first = false): void {
+    if (this.closed) return;
+    if (this.queued.has(id)) {
+      if (first) this.queue = [id, ...this.queue.filter((q) => q !== id)];
+      return;
+    }
     this.queued.add(id);
-    this.queue.push(id);
+    if (first) this.queue.unshift(id);
+    else this.queue.push(id);
     this.draining ??= this.drain().finally(() => (this.draining = null));
   }
 
