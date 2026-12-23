@@ -304,6 +304,11 @@ export async function storeSectionText(db: Db, bookId: string, read: ReadRange, 
  * earlier section (the chapter it belongs to), else "Section N".
  */
 export function sectionLabel(toc: TocEntry[], hrefs: (string | null)[], index: number): string {
+  return sectionChapter(toc, hrefs, index) ?? `Section ${index + 1}`;
+}
+
+/** The chapter section `index` belongs to (as `sectionLabel`), or null when the TOC doesn't say. */
+export function sectionChapter(toc: TocEntry[], hrefs: (string | null)[], index: number): string | null {
   const byFile = new Map<string, string[]>();
   for (const t of toc) {
     const file = t.href?.split("#")[0];
@@ -316,7 +321,7 @@ export function sectionLabel(toc: TocEntry[], hrefs: (string | null)[], index: n
     const titles = hrefs[j] ? byFile.get(hrefs[j]!.split("#")[0]!) : undefined;
     if (titles?.length) return j === index ? titles[0]! : titles[titles.length - 1]!;
   }
-  return `Section ${index + 1}`;
+  return null;
 }
 
 /** Job step (#71): extract each EPUB section's text into the search index. */
