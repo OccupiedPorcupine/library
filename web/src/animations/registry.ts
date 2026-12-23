@@ -7,7 +7,7 @@
  * shelf page.
  */
 import { BUILTIN } from "./builtin";
-import { resolveId, type AnimationModule, type MotionEnv, type Slot } from "./slots";
+import type { AnimationModule, MotionEnv, Slot } from "./slots";
 
 const builtin = <S extends Slot>(slot: S, id: "default" | "none") => async () => ({ default: BUILTIN[slot][id] });
 
@@ -35,7 +35,12 @@ export function modulesFor(slot: Slot, labs: boolean): AnimationModule[] {
   return MODULES.filter((m) => m.slot === slot && (labs || !m.experimental));
 }
 
-/** The module a slot uses for a stored choice (see resolveId). */
+/**
+ * The module a slot uses for a stored choice: "none" under reduced motion or low power; the choice when it
+ * is a module we know (and, if it is experimental, labs is on); otherwise "default".
+ */
 export function pick(slot: Slot, chosen: string | undefined, env: MotionEnv): AnimationModule {
-  return find(slot, resolveId(chosen, env, (id) => find(slot, id)))!;
+  if (env.reducedMotion || env.lowPower) return find(slot, "none")!;
+  const m = chosen ? find(slot, chosen) : undefined;
+  return m && (!m.experimental || env.labs) ? m : find(slot, "default")!;
 }

@@ -8,7 +8,6 @@ import { Toggle } from "../components/ui";
 import { modulesFor, pick, SLOT_NAMES } from "./registry";
 import { LOW_POWER, lowPower, reducedMotion } from "./runtime";
 import { SLOT_PREF, SLOTS } from "./slots";
-import "./animations.css";
 
 export function setLowPower(on: boolean) {
   try {

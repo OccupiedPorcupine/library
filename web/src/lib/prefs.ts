@@ -32,7 +32,8 @@ const KEYS: PrefKey[] = ["theme", "dimByProgress", ...PLAIN];
 const DEFAULTS: Prefs = { theme: "system", dimByProgress: true, animOpen: "default", animTurn: "default", animShelf: "default", labs: false };
 const AT_KEY = "library:prefs-at";
 
-const isId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9-]{1,40}$/.test(v);
+// Module ids; the server checks their form, and an id the app doesn't know plays the default.
+const isId = (v: unknown): v is string => typeof v === "string";
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const valid: { [K in PrefKey]: (v: unknown) => v is Prefs[K] } = {
   theme: (v): v is ThemeChoice => v === "system" || v === "light" || v === "dark",

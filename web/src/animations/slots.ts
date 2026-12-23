@@ -70,13 +70,3 @@ export interface MotionEnv {
   reducedMotion: boolean;
   lowPower: boolean;
 }
-
-/**
- * Which module a slot uses, given the stored choice: "none" under reduced motion or low power, the
- * choice when it is a module we know (and, if experimental, labs is on), else "default".
- */
-export function resolveId(chosen: string | undefined, env: MotionEnv, known: (id: string) => { experimental?: boolean } | undefined): string {
-  if (env.reducedMotion || env.lowPower) return "none";
-  const m = chosen ? known(chosen) : undefined;
-  return m && (!m.experimental || env.labs) ? chosen! : "default";
-}

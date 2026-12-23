@@ -3764,6 +3764,33 @@ button.toc__row:focus-visible .toc__go {
 .settings__device .btn {
   justify-self: start;
 }
+/* Settings › Animations (#18, animations/AnimationSettings.tsx). */
+.settings__anim {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.settings__anim .settings__label {
+  margin: 0;
+}
+.settings__anim .settings__styleguide {
+  margin-top: 2px;
+}
+.anim-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+}
+.anim-select .field__input {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
 .settings__warn {
   margin: 0;
   font-size: 12px;
