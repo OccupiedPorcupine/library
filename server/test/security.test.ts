@@ -122,7 +122,7 @@ test("every API response is private: JSON and errors are never stored, files onl
       payload: `--x\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"\r\nContent-Type: text/plain\r\n\r\nHello there, this is a book.\r\n--x--\r\n`,
     });
     const id = upload.json().results[0].book.id as string;
-    for (const url of ["/api/library", "/api/health", "/api/auth/status", `/api/books/${id}`, "/api/books/missing", "/api/nope"]) {
+    for (const url of ["/api/library", "/api/health", "/api/auth/status", `/api/books/${id}`, "/api/books/missing", "/api/nope", "/api/notes/export"]) {
       const cc = String((await app.inject({ url })).headers["cache-control"]);
       assert.ok(cc === "private, no-store" || cc === "no-store", `${url}: ${cc}`);
     }
