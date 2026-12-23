@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { buildApp } from "../src/app.js";
 import { BookJobs } from "../src/jobs.js";
 import { BOOK_STEPS } from "../src/jobSteps.js";
+import { excerpt } from "../src/search.js";
 import { markupText, opfPathOf, resolveURL, sectionLabel, sectionTexts, spineSections, storeSectionText } from "../src/sectionText.js";
 import { signIn, testConfig } from "./helpers.js";
 
@@ -121,6 +122,17 @@ test("section text: labels come from the TOC, else the chapter before, else Sect
   assert.equal(sectionLabel(toc, hrefs, 2), "Opening, part 2");
   assert.equal(sectionLabel(toc, hrefs, 3), "Later");
   assert.equal(sectionLabel([], [], 7), "Section 8");
+});
+
+test("section text: excerpts are found without snippet(), with snippet() as the fallback", () => {
+  const text = "word ".repeat(40) + "the Lazy  dog sleeps " + "more ".repeat(40);
+  const ex = excerpt(text, "lazy do")!;
+  assert.equal(ex.match, "Lazy  dog");
+  assert.ok(ex.pre.startsWith("…") && ex.pre.endsWith("the "), ex.pre);
+  assert.ok(ex.post.startsWith(" sleeps") && ex.post.endsWith("…"), ex.post);
+  assert.equal(excerpt("not here at all", "zebra"), null);
+  assert.equal(excerpt("un café noir", "cafe"), null, "accents differ: the route falls back to snippet()");
+  assert.equal(excerpt("A photosynthesis note", "photo")!.match, "photosynthesis");
 });
 
 async function setup() {

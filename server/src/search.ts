@@ -160,6 +160,47 @@ function sectionLabeler(db: Db, bookId: string): { label: (i: number) => string;
   return { label: (i) => sectionLabel(toc, hrefs, i), href: (i) => hrefs[i] ?? undefined };
 }
 
+/** Characters of context either side of a match in an excerpt made here. */
+const CONTEXT_CHARS = 60;
+const WORD = "[\\p{L}\\p{N}]";
+
+/**
+ * An excerpt around the first place the query's words occur (as a phrase, else the first word), found with a
+ * regular expression instead of FTS5's snippet(). snippet() scores every occurrence in the row, which costs
+ * about 35 ms on a 120 KB chapter for a common word; this stops at the first. Null when nothing is found that
+ * way (e.g. the text has accents the query doesn't), and the caller then falls back to snippet().
+ */
+export function excerpt(text: string, q: string): Omit<PageHit, "page"> | null {
+  const words = q.normalize("NFKC").match(/[\p{L}\p{N}]+/gu)?.slice(0, 12);
+  if (!words) return null;
+  const find = (ws: string[]) => new RegExp(`(?<!${WORD})${ws.join(`[^\\p{L}\\p{N}]+`)}${WORD}*`, "iu").exec(text);
+  const m = find(words) ?? (words.length > 1 ? find(words.slice(0, 1)) : null);
+  if (!m) return null;
+  const end = m.index + m[0].length;
+  let s = Math.max(0, m.index - CONTEXT_CHARS);
+  if (s > 0) {
+    const sp = text.indexOf(" ", s);
+    if (sp > -1 && sp < m.index) s = sp + 1;
+  }
+  let e = Math.min(text.length, end + CONTEXT_CHARS);
+  if (e < text.length) {
+    const sp = text.lastIndexOf(" ", e);
+    if (sp > end) e = sp;
+  }
+  return { pre: (s > 0 ? "…" : "") + text.slice(s, m.index), match: m[0], post: text.slice(end, e) + (e < text.length ? "…" : "") };
+}
+
+/** The hit for one FTS row: an excerpt made here for EPUB sections (long rows), else FTS5's snippet(). */
+function rowHit(db: Db, rowid: number, page: number, match: string, q: string, long: boolean): PageHit {
+  if (long) {
+    const r = db.prepare("SELECT text FROM page_text WHERE rowid = ?").get(rowid) as { text: string } | undefined;
+    const ex = r ? excerpt(r.text, q) : null;
+    if (ex) return { page, ...ex };
+  }
+  const s = db.prepare(`SELECT ${SNIPPET} AS snip FROM page_text WHERE page_text MATCH ? AND rowid = ?`).get(match, rowid) as { snip: string } | undefined;
+  return toPageHit(page, s?.snip ?? "");
+}
+
 /**
  * Sections of one EPUB that may contain `q`, in book order, each with an excerpt. The reader runs its own
  * search on just these, so this must find every section the in-browser search would: the words as a phrase
@@ -169,10 +210,10 @@ export function searchSections(db: Db, bookId: string, q: string, limit = MAX_SE
   const match = ftsPhrase(q) ?? ftsQuery(q);
   if (!match) return [];
   const rows = db
-    .prepare(`SELECT CAST(page AS INTEGER) AS page, ${SNIPPET} AS snip FROM page_text WHERE page_text MATCH ? AND book_id = ? ORDER BY CAST(page AS INTEGER) LIMIT ?`)
-    .all(match, bookId, Math.max(1, Math.min(limit, MAX_SECTION_HITS))) as { page: number; snip: string }[];
+    .prepare(`SELECT rowid AS rid, CAST(page AS INTEGER) AS page FROM page_text WHERE page_text MATCH ? AND book_id = ? ORDER BY CAST(page AS INTEGER) LIMIT ?`)
+    .all(match, bookId, Math.max(1, Math.min(limit, MAX_SECTION_HITS))) as { rid: number; page: number }[];
   const { label } = sectionLabeler(db, bookId);
-  return rows.map((r) => ({ ...toPageHit(r.page, r.snip), chapter: label(r.page) }));
+  return rows.map((r) => ({ ...rowHit(db, r.rid, r.page, match, q, true), chapter: label(r.page) }));
 }
 
 export interface TextHit extends PageHit {
@@ -189,14 +230,16 @@ export function searchBookText(db: Db, q: string, opts: { limit?: number; perBoo
   if (!match) return [];
   const limit = Math.min(opts.limit ?? 30, 100);
   const perBook = opts.perBook ?? 3;
+  // Rows first, excerpts after for just the ones shown: SQLite would otherwise work out a snippet for every
+  // matching row before sorting, which is slow once whole EPUB chapters are in the index.
   const rows = db
     .prepare(
-      `SELECT t.book_id, CAST(t.page AS INTEGER) AS page, snippet(page_text, 2, char(1), char(2), '…', 16) AS snip,
+      `SELECT t.rowid AS rid, t.book_id, CAST(t.page AS INTEGER) AS page,
          b.title, b.author, b.cover_key, b.updated_at, b.spine_color, b.format
        FROM page_text t JOIN books b ON b.id = t.book_id
        WHERE page_text MATCH ? ORDER BY rank LIMIT ?`,
     )
-    .all(match, limit * 6) as { book_id: string; page: number; snip: string; title: string; author: string | null; cover_key: string | null; updated_at: string; spine_color: string; format: string }[];
+    .all(match, limit * 6) as { rid: number; book_id: string; page: number; title: string; author: string | null; cover_key: string | null; updated_at: string; spine_color: string; format: string }[];
   const seen = new Map<string, number>();
   const labelers = new Map<string, ReturnType<typeof sectionLabeler>>();
   const out: TextHit[] = [];
@@ -211,7 +254,7 @@ export function searchBookText(db: Db, q: string, opts: { limit?: number; perBoo
       where = { chapter: l.label(r.page), at: l.href(r.page) };
     }
     out.push({
-      ...toPageHit(r.page, r.snip),
+      ...rowHit(db, r.rid, r.page, match, q, r.format === "epub"),
       ...where,
       book: {
         id: r.book_id,
