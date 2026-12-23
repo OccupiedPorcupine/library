@@ -1,0 +1,13 @@
+{
+  "name": "library-perf",
+  "private": true,
+  "description": "Headless measurement harness for the loading experiments (#74, #75). Not one of the app's workspaces.",
+  "type": "module",
+  "scripts": {
+    "fixtures": "node make-fixtures.mjs",
+    "measure": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
