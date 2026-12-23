@@ -121,6 +121,7 @@ test("delete: an uploaded book's file is deleted and a scan doesn't bring the bo
   try {
     const { book } = await b.library.addBook("up.epub", await epub("Uploaded", "Someone"));
     const key = row(b, book.id)!.file_key;
+    assert.equal(b.library.getDetail(book.id).fromFolder, false);
     await b.app.inject({ method: "DELETE", url: `/api/books/${book.id}` });
     assert.ok(!fs.existsSync(path.join(b.root, key)));
     const scan = await b.library.scan();
@@ -161,6 +162,9 @@ test("delete: a book found in the books folder keeps its file there, and scans l
     assert.equal((await b.library.scan()).imported, 1);
     const id = (b.db.prepare("SELECT id FROM books").get() as { id: string }).id;
     assert.equal(row(b, id)!.file_key, "My Books/folder.epub");
+    // The app tells the owner that deleting leaves this file where it is.
+    assert.equal(b.library.getDetail(id).fromFolder, true);
+    assert.equal(b.library.overview().unshelved[0]!.fromFolder, true);
 
     assert.equal((await b.app.inject({ method: "DELETE", url: `/api/books/${id}` })).statusCode, 204);
     assert.deepEqual(fs.readFileSync(mine), data, "the owner's file is left exactly as it was");

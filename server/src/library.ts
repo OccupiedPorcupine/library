@@ -45,6 +45,8 @@ export interface BookDto {
   tags?: string[];
   /** The original's format when the book is read from a converted EPUB (#15); `format` is then "epub". */
   convertedFrom: string | null;
+  /** The file was put into the books folder by hand, not uploaded: deleting the book leaves the file there. */
+  fromFolder: boolean;
 }
 
 /** Everything the detail panel shows. */
@@ -113,6 +115,7 @@ export function toDto(b: BookRow): BookDto {
     progressUpdatedAt: b.progress_updated_at,
     addedAt: b.added_at,
     convertedFrom: r === b ? null : b.format,
+    fromFolder: !ownsFile(b),
   };
 }
 
