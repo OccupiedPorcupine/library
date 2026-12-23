@@ -57,7 +57,8 @@ export const config = {
     /** Login failures allowed per IP within the window before it is locked out. */
     maxLoginFailures: Number(env("LOGIN_MAX_FAILURES", "5")),
     loginWindowMs: Number(env("LOGIN_WINDOW_MINUTES", "15")) * 60_000,
-    sessionDays: 180,
+    /** Sessions end after this many days without a visit (each visit pushes the end forward). */
+    sessionDays: Math.max(1, Number(env("SESSION_DAYS", "30")) || 30),
   },
   /** Rebuildable page previews (#72): where they live and how much disk they may use before the least recently opened books are dropped. */
   previews: {

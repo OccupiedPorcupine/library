@@ -34,7 +34,9 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
   const maxAgeSec = sessionDays * 86400;
 
   const setCookie = (req: FastifyRequest, reply: FastifyReply, token: string, maxAge = maxAgeSec) => {
-    const secure = req.protocol === "https" ? "; Secure" : "";
+    // X-Forwarded-Proto is only believed from a trusted proxy (TRUST_PROXY). Cloudflare always serves HTTPS to the
+    // browser, so its requests get Secure even when the proxy setting is off.
+    const secure = req.protocol === "https" || viaCloudflare(req, config.publicHostname) ? "; Secure" : "";
     reply.header("Set-Cookie", `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`);
   };
 

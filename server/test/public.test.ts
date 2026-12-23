@@ -37,3 +37,23 @@ test("the owner account can't be created through Cloudflare, only over the tailn
     await app.close();
   }
 });
+
+test("the session cookie is Secure through Cloudflare even without a trusted proxy, and lasts SESSION_DAYS", async () => {
+  const config = testConfig();
+  config.trustProxy = false;
+  config.auth.sessionDays = 30;
+  const { app } = await buildApp(config, { logger: false, background: false });
+  try {
+    await app.inject({ method: "POST", url: "/api/auth/setup", payload: TEST_USER });
+    const login = (headers: Record<string, string>) => app.inject({ method: "POST", url: "/api/auth/login", payload: TEST_USER, headers });
+    const tailnet = String((await login({ "x-forwarded-proto": "https" })).headers["set-cookie"]);
+    assert.doesNotMatch(tailnet, /Secure/, "X-Forwarded-Proto is ignored without TRUST_PROXY");
+    const public_ = String((await login({ "cf-ray": "8f00-AMS", "x-forwarded-proto": "https" })).headers["set-cookie"]);
+    assert.match(public_, /; Secure/);
+    assert.match(public_, /HttpOnly/);
+    assert.match(public_, /SameSite=Lax/);
+    assert.match(public_, /Max-Age=2592000(;|$)/);
+  } finally {
+    await app.close();
+  }
+});
