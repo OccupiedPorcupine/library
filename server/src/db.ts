@@ -238,6 +238,10 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, key)
   ) WITHOUT ROWID;
   `,
+  // EPUB text (#71) shares the PDF page-text index: one page_text row per spine section, with "page" being
+  // the section's index in foliate's book.sections. The section paths (JSON string[], by index) label the
+  // hits in library search and open the book there; NULL for PDFs.
+  `ALTER TABLE page_text_status ADD COLUMN sections TEXT;`,
 ];
 
 /**
