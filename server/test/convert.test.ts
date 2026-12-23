@@ -170,6 +170,8 @@ test("sidecar: a DOCX is converted on import and read as EPUB; the original stay
   assert.equal(up.statusCode, 200, up.body);
   const id = up.json().results[0].book.id as string;
   assert.equal(up.json().results[0].book.format, "docx");
+  // Marked as waiting at once, so the web app shows "converting" rather than a Convert button.
+  assert.notEqual((await b.app.inject({ url: `/api/books/${id}/conversion` })).json().state, "none");
 
   const s = await settled(b, id);
   assert.equal(s.state, "done", JSON.stringify(s));
@@ -330,7 +332,7 @@ const fs = require("node:fs");
 const [input, output, ...rest] = process.argv.slice(2);
 const text = fs.readFileSync(input, "utf8");
 if (!rest.includes("--no-default-epub-cover")) { console.error("missing flag"); process.exit(2); }
-if (text.startsWith("FAIL")) { console.error("Converting...\\nValueError: No text layer found in this DJVU file"); process.exit(1); }
+if (text.startsWith("FAIL")) { console.log("Converting..."); console.error("  raise ValueError('No text layer')\\nValueError: No text layer found in this DJVU file"); process.exit(1); }
 if (text.startsWith("HANG")) setInterval(() => {}, 1000);
 else fs.copyFileSync(${JSON.stringify(epubFile)}, output);
 `,
@@ -339,7 +341,7 @@ else fs.copyFileSync(${JSON.stringify(epubFile)}, output);
   const local = new LocalConverter(script, LIMITS);
   const out = await local.convert({ data: Buffer.from("{\\rtf1 hello}"), from: "rtf" });
   assert.ok(out.equals(fs.readFileSync(epubFile)));
-  await assert.rejects(local.convert({ data: Buffer.from("FAIL"), from: "djvu" }), (e: ConvertError) => e.code === "failed" && /No text layer/.test(e.message));
+  await assert.rejects(local.convert({ data: Buffer.from("FAIL"), from: "djvu" }), (e: ConvertError) => e.code === "failed" && e.message === "No text layer found in this DJVU file");
   const t0 = Date.now();
   await assert.rejects(new LocalConverter(script, { ...LIMITS, timeoutMs: 300 }).convert({ data: Buffer.from("HANG"), from: "rtf" }), (e: ConvertError) => e.code === "timeout");
   assert.ok(Date.now() - t0 < 3000);

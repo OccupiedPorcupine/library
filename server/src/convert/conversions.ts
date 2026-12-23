@@ -103,7 +103,12 @@ export class Conversions {
     const b = this.getBook(id);
     if (!this.converter) throw new HttpError(503, "No converter is set up (see docs/conversion.md).");
     if (!canConvertFormat(b.format)) throw new HttpError(415, `${b.format.toUpperCase()} books can't be converted.`);
-    if (b.convert_state === "queued" || b.convert_state === "converting") return this.status(b);
+    if (b.convert_state === "converting") return this.status(b);
+    if (b.convert_state === "queued") {
+      // Waiting (e.g. converted on import, behind other books): now someone is waiting for it.
+      this.jobs.enqueue(id, true);
+      return this.status(b);
+    }
     this.db.transaction(() => {
       this.db.prepare("UPDATE books SET convert_state = 'queued', convert_error = NULL WHERE id = ?").run(id);
       // The step may have run for this book already (skipped, or failed): let it run again.
@@ -111,6 +116,17 @@ export class Conversions {
     })();
     this.jobs.enqueue(id, true);
     return this.status(id);
+  }
+
+  /**
+   * A book was just added: one only the converter can read is marked as waiting for its conversion
+   * (CONVERT_ON_IMPORT), so the web app shows "converting" rather than a Convert button meanwhile.
+   */
+  noteAdded(id: string): void {
+    if (!this.converter || !this.opts.onImport) return;
+    this.db
+      .prepare(`UPDATE books SET convert_state = 'queued' WHERE id = ? AND converted_key IS NULL AND convert_state IS NULL AND format IN (${CONVERT_ONLY_FORMATS.map(() => "?").join(", ")})`)
+      .run(id, ...CONVERT_ONLY_FORMATS);
   }
 
   private setState(id: string, state: BookRow["convert_state"], error: string | null) {

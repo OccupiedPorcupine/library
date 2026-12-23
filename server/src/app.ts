@@ -62,7 +62,7 @@ export async function buildApp(
   const library = new Library(db, storage, {
     converter: conversions.available,
     onBookDeleted: (id) => previews.deleteBook(id),
-    onBookAdded: (id) => opts.background !== false && jobs.enqueue(id),
+    onBookAdded: (id) => opts.background !== false && (conversions.noteAdded(id), jobs.enqueue(id)),
     online: config.metadataOnline,
     onlineOptions: { googleBooksKey: config.googleBooksApiKey, fetch: opts.fetch },
     ai: { ...config.openai, fetch: opts.fetch },
