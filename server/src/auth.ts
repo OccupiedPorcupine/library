@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import crypto from "node:crypto";
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
-import { rateLimitKey, viaCloudflare } from "./edge.js";
+import { clientIp, rateLimitKey, viaCloudflare } from "./edge.js";
 import { HttpError } from "./library.js";
 
 const COOKIE = "library_session";
@@ -156,7 +156,7 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
   });
 
   app.post<{ Body: Creds }>("/api/auth/login", { schema: credsSchema }, async (req, reply) => {
-    const ip = rateLimitKey(req.ip);
+    const ip = rateLimitKey(clientIp(req));
     const recent = recentFailures(ip);
     if (recent.length >= maxLoginFailures) {
       const retry = Math.ceil((recent[0]! + loginWindowMs - Date.now()) / 1000);

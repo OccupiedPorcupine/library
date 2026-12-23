@@ -20,6 +20,7 @@ export function testConfig(): Config {
     aiAutoShelve: true,
     trustProxy: parseTrustProxy("1"),
     publicHostname: undefined,
+    cfAccess: null,
     auth: { maxLoginFailures: 5, loginWindowMs: 15 * 60_000, sessionDays: 180 },
     previews: { dir: path.join(dir, "previews"), maxBytes: 64 * 1024 * 1024 },
     maxUploadBytes: 50 * 1024 * 1024,

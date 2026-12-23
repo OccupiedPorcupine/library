@@ -1,4 +1,5 @@
 import path from "node:path";
+import { parseCfAccess } from "./cfAccess.js";
 
 function env(name: string, fallback?: string): string {
   const v = process.env[name];
@@ -53,6 +54,8 @@ export const config = {
   trustProxy: parseTrustProxy(env("TRUST_PROXY", "1")),
   /** The hostname Cloudflare serves the app on (#14), e.g. library.example.com. Requests for it count as from the internet. */
   publicHostname: (process.env.PUBLIC_HOSTNAME ?? "").trim().toLowerCase() || undefined,
+  /** Optional: requests through Cloudflare must carry a valid Access login (see docs/cloudflare.md). Both set turns it on. */
+  cfAccess: parseCfAccess(process.env.CF_ACCESS_TEAM_DOMAIN, process.env.CF_ACCESS_AUD),
   auth: {
     /** Login failures allowed per IP within the window before it is locked out. */
     maxLoginFailures: Number(env("LOGIN_MAX_FAILURES", "5")),

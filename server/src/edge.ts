@@ -24,6 +24,17 @@ export function viaCloudflare(req: FastifyRequest, publicHostname: string | unde
 }
 
 /**
+ * The visitor's address. CF-Connecting-IP is only believed once the Access login on the request has been verified,
+ * which proves Cloudflare sent it. Otherwise it's req.ip, which follows TRUST_PROXY: through the tunnel that is the
+ * address Cloudflare appended to X-Forwarded-For, and a header a tailnet client adds changes nothing.
+ */
+export function clientIp(req: FastifyRequest): string {
+  const cf = req.headers["cf-connecting-ip"];
+  if (req.cfAccess && typeof cf === "string" && net.isIP(cf.trim())) return cf.trim();
+  return req.ip;
+}
+
+/**
  * What login failures are counted against: the address itself for IPv4, its /64 for IPv6. One IPv6 connection
  * usually comes with a whole /64, so counting single addresses would let one machine try forever.
  */
