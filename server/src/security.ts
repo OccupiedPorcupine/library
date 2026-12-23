@@ -42,8 +42,25 @@ const API_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
 
 const isApi = (req: FastifyRequest) => req.url.startsWith("/api/") || (req.routeOptions?.url ?? "").startsWith("/api/");
 
-/** Security headers on every response, and a strict CSP on the page. */
-export function registerSecurityHeaders(app: FastifyInstance, webDist: string) {
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * Security headers on every response, a strict CSP on the page, and no changes from other sites.
+ *
+ * SameSite=Lax keeps the cookie off cross-site POSTs, but every subdomain of the public domain counts as the same
+ * site, so another app on example.com could still post here with your cookie. Browsers say where a request came
+ * from in Sec-Fetch-Site; anything that changes data must come from this exact origin.
+ */
+export function registerSecurity(app: FastifyInstance, webDist: string) {
+  app.addHook("onRequest", async (req, reply) => {
+    if (SAFE_METHODS.has(req.method)) return;
+    const site = req.headers["sec-fetch-site"];
+    if (site === "cross-site" || site === "same-site") {
+      reply.header("Cache-Control", "no-store");
+      return reply.status(403).send({ error: "Cross-site request refused" });
+    }
+  });
+
   let hashes: string[] = [];
   try {
     hashes = inlineScriptHashes(fs.readFileSync(path.join(webDist, "index.html"), "utf8"));

@@ -87,6 +87,27 @@ test("no response reflects an Origin back as CORS", async () => {
   }
 });
 
+test("changes from another site, sibling subdomains included, are refused; reads and same-origin writes work", async () => {
+  const { app } = await buildApp(testConfig(), { logger: false, background: false });
+  try {
+    await signIn(app);
+    for (const site of ["cross-site", "same-site"]) {
+      const res = await app.inject({ method: "POST", url: "/api/auth/logout-all", headers: { "sec-fetch-site": site } });
+      assert.equal(res.statusCode, 403, site);
+      assert.equal(res.headers["set-cookie"], undefined, site);
+      const login = await app.inject({ method: "POST", url: "/api/auth/login", payload: { username: "owner", password: "x" }, headers: { "sec-fetch-site": site } });
+      assert.equal(login.statusCode, 403, `login from ${site}`);
+    }
+    assert.equal((await app.inject({ url: "/api/library", headers: { "sec-fetch-site": "cross-site" } })).statusCode, 200, "still signed in; GETs are fine");
+    const shelf = await app.inject({ method: "POST", url: "/api/shelves", payload: { name: "Mine" }, headers: { "sec-fetch-site": "same-origin" } });
+    assert.equal(shelf.statusCode, 201);
+    const noHeader = await app.inject({ method: "POST", url: "/api/shelves", payload: { name: "Scripts" } });
+    assert.equal(noHeader.statusCode, 201, "curl and older browsers send no Sec-Fetch-Site");
+  } finally {
+    await app.close();
+  }
+});
+
 test("every API response is private: JSON and errors are never stored, files only by the browser", async () => {
   const { app } = await buildApp(testConfig(), { logger: false, background: false });
   try {
