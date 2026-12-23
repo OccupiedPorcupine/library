@@ -7,16 +7,21 @@ import { Button } from "./ui";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "3 highlights (2 with notes) and 1 bookmark" (the server lists only ones not deleted), or null when there are none. */
+/**
+ * "Its 3 highlights (2 with notes) and 1 bookmark are" (the server lists only ones not deleted), or null when
+ * there are none.
+ */
 function marksText(list: Annotation[]): string | null {
   const highlights = list.filter((a) => a.kind === "highlight");
   const notes = highlights.filter((a) => a.note?.trim()).length;
   const bookmarks = list.length - highlights.length;
   const parts = [
-    highlights.length && `${plural(highlights.length, "highlight")}${notes ? ` (${notes} with notes)` : ""}`,
+    highlights.length && `${plural(highlights.length, "highlight")}${notes ? ` (${notes === 1 ? "1 with a note" : `${notes} with notes`})` : ""}`,
     bookmarks && plural(bookmarks, "bookmark"),
   ].filter(Boolean);
-  return parts.length ? parts.join(" and ") : null;
+  if (!parts.length) return null;
+  const one = list.length === 1 ? "is" : "are";
+  return `Its ${parts.join(" and ")} ${one}`;
 }
 
 /** What happens to the file, in one sentence (the server deletes only a file it made). */
@@ -103,7 +108,7 @@ export function DeleteBook({ book, onDeleted }: { book: BookDetail; onDeleted: (
             <li>
               {marks === null
                 ? "It has no highlights, notes or bookmarks. Your reading progress is deleted with it."
-                : `${marks ? `Its ${marks}` : "Its highlights, notes and bookmarks"} are deleted with it on every device, along with your reading progress.`}{" "}
+                : `${marks ?? "Its highlights, notes and bookmarks are"} deleted with it on every device, along with your reading progress.`}{" "}
               This can’t be undone.
             </li>
             <li>{fileFate(book)}</li>
