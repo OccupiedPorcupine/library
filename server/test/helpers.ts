@@ -25,6 +25,7 @@ export function testConfig(): Config {
     publicUrl: undefined,
     exportDir: undefined,
     storageTiming: { header: false, log: false },
+    converter: { url: undefined, command: undefined, timeoutMs: 10_000, maxInputBytes: 20 * 1024 * 1024, maxOutputBytes: 20 * 1024 * 1024, onImport: true },
     scanIntervalMinutes: 0,
     autoSync: false,
     syncDelayMs: 50,
