@@ -412,3 +412,14 @@ test("CONVERT_ON_IMPORT=false: a DOCX waits for a click", async (t) => {
   assert.equal((await settled(b, id)).state, "done");
 });
 
+test("web: what belongs to the original once a book is read from its converted copy", async () => {
+  const { fromOriginal, converting } = await import("../../web/src/lib/convert.ts");
+  const at = "2026-05-01T12:00:00.000Z";
+  assert.equal(fromOriginal(null, "2026-01-01T00:00:00Z"), false);
+  assert.equal(fromOriginal(at, "2026-04-30T23:59:59Z"), true);
+  assert.equal(fromOriginal(at, "2026-05-01T12:00:01Z"), false);
+  assert.equal(fromOriginal(at, Date.parse("2026-04-01")), true);
+  assert.equal(fromOriginal(at, null), false);
+  assert.ok(converting("queued") && converting("converting") && !converting("failed") && !converting(null));
+});
+
