@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api, type ScanResult } from "../lib/api";
 import { autoKeepNote, setKeepReading } from "../lib/autoKeep";
 import { authApi } from "../lib/auth";
@@ -10,6 +10,9 @@ import { useDevice } from "../lib/useDevice";
 import { setPref, usePrefs } from "../lib/prefs";
 import type { ThemeChoice } from "../lib/theme";
 import { Button, IconButton, Segmented, Toggle, usePopover } from "./ui";
+
+// Animation modules (#18): loaded when the panel opens.
+const AnimationSettings = lazy(() => import("../animations/AnimationSettings"));
 
 const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(0, Math.round(n / 1e3))} KB`);
 
@@ -115,6 +118,11 @@ export function SettingsMenu({ onScanned }: { onScanned?: (imported: number) => 
           checked={dim}
           onChange={(on) => setPref("dimByProgress", on)}
         />
+        {open && (
+          <Suspense fallback={null}>
+            <AnimationSettings onLeave={() => close(false)} />
+          </Suspense>
+        )}
         {deviceSupported() && (
           <div className="settings__device">
             <p className="settings__label">On this device</p>

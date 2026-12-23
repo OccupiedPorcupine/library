@@ -1,5 +1,6 @@
 /**
- * Display settings that follow you between devices (#19): the theme and the reading-progress dimming.
+ * Display settings that follow you between devices (#19): the theme, the reading-progress dimming, and
+ * the animation picked for each slot plus the experimental-animations flag (#18).
  *
  * The instant path stays local: each setting lives in localStorage and on <html> (index.html applies it
  * before React mounts, so there is no flash), and a change applies at once, online or not. It is then
@@ -16,23 +17,57 @@ import { getTheme, setTheme, type ThemeChoice } from "./theme";
 export interface Prefs {
   theme: ThemeChoice;
   dimByProgress: boolean;
+  /** Animation module ids per slot (animations/registry.ts). */
+  animOpen: string;
+  animTurn: string;
+  animShelf: string;
+  /** Experimental animation modules are listed. */
+  labs: boolean;
 }
 export type PrefKey = keyof Prefs;
 
-const KEYS: PrefKey[] = ["theme", "dimByProgress"];
-const DEFAULTS: Prefs = { theme: "system", dimByProgress: true };
+/** Settings that only the app reads, kept as JSON in localStorage under library:<key>. */
+const PLAIN = ["animOpen", "animTurn", "animShelf", "labs"] as const;
+const KEYS: PrefKey[] = ["theme", "dimByProgress", ...PLAIN];
+const DEFAULTS: Prefs = { theme: "system", dimByProgress: true, animOpen: "default", animTurn: "default", animShelf: "default", labs: false };
 const AT_KEY = "library:prefs-at";
 
+// Module ids; the server checks their form, and an id the app doesn't know plays the default.
+const isId = (v: unknown): v is string => typeof v === "string";
+const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const valid: { [K in PrefKey]: (v: unknown) => v is Prefs[K] } = {
   theme: (v): v is ThemeChoice => v === "system" || v === "light" || v === "dark",
-  dimByProgress: (v): v is boolean => typeof v === "boolean",
+  dimByProgress: isBool,
+  animOpen: isId,
+  animTurn: isId,
+  animShelf: isId,
+  labs: isBool,
 };
 
-const readLocal = (): Prefs => ({ theme: getTheme(), dimByProgress: getDimByProgress() });
+function readPlain<K extends (typeof PLAIN)[number]>(key: K): Prefs[K] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(`library:${key}`) ?? "null");
+    return valid[key](v) ? v : DEFAULTS[key];
+  } catch {
+    return DEFAULTS[key];
+  }
+}
+
+const readLocal = (): Prefs => ({
+  theme: getTheme(),
+  dimByProgress: getDimByProgress(),
+  ...(Object.fromEntries(PLAIN.map((k) => [k, readPlain(k)])) as Pick<Prefs, (typeof PLAIN)[number]>),
+});
 
 function applyLocal<K extends PrefKey>(key: K, value: Prefs[K]) {
   if (key === "theme") setTheme(value as ThemeChoice);
-  else setDimByProgress(value as boolean);
+  else if (key === "dimByProgress") setDimByProgress(value as boolean);
+  else
+    try {
+      localStorage.setItem(`library:${key}`, JSON.stringify(value));
+    } catch {
+      // private mode: applies for this visit only
+    }
 }
 
 type Stamps = Partial<Record<PrefKey, string>>;
@@ -61,12 +96,14 @@ const notify = () => {
 
 export const getPrefs = () => current;
 
+/** Calls `l` whenever a setting changes. Returns an unsubscribe function. */
+export const subscribePrefs = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
+
+/** Re-reads the settings and tells every subscriber, for things they depend on that changed elsewhere. */
+export const refreshPrefs = notify;
+
 /** The current settings; re-renders when they change here, in another tab or from another device. */
-export const usePrefs = () =>
-  useSyncExternalStore(
-    (l) => (listeners.add(l), () => void listeners.delete(l)),
-    () => current,
-  );
+export const usePrefs = () => useSyncExternalStore(subscribePrefs, () => current);
 
 /** Sends one setting, through the outbox when it can be used (so it survives going offline). */
 async function push(key: PrefKey, value: unknown, at: string) {
@@ -132,7 +169,7 @@ export function startPrefsSync(): () => void {
   const again = () => void pullPrefs();
   // Another tab changed a setting: show it here too.
   const storage = (e: StorageEvent) => {
-    if (e.key === null || e.key === "theme" || e.key === "dimByProgress") {
+    if (e.key === null || e.key === "theme" || e.key === "dimByProgress" || e.key.startsWith("library:")) {
       const next = readLocal();
       if (next.theme !== current.theme) setTheme(next.theme);
       if (next.dimByProgress !== current.dimByProgress) setDimByProgress(next.dimByProgress);

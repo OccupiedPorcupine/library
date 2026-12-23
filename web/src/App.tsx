@@ -661,7 +661,8 @@ function pageHash(params: Record<string, string>): string {
   const h = q.toString();
   return h ? `#${h}` : location.pathname + location.search;
 }
-const styleguideFromHash = () => hashParams().has("styleguide");
+// The animation playground (#18) opens through the styleguide's lazy chunk.
+const styleguideFromHash = () => hashParams().has("styleguide") || hashParams().has("playground");
 function bookFromHash(): string | null {
   return hashParams().get("book");
 }

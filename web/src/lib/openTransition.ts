@@ -1,12 +1,13 @@
 /**
- * Opening a book (#9): the reader grows out of the book you opened. This only records where that
- * book is, as CSS variables on <html>; the reader's own CSS animation (transform and opacity, see
- * .reader in app.css) reads them when it mounts. Nothing waits for it, so the reader starts loading
- * on the same frame as before. Reduced motion gets a plain fade instead (also in CSS).
+ * Opening a book (#9): the reader appears from the book you opened. markOpenOrigin records where that
+ * book is; the reader calls playOpen as it mounts, before its first paint, and the "open" animation
+ * module (#18, see animations/) plays from there (transform and opacity only). Nothing waits for it, so
+ * the reader starts loading on the same frame as before. Reduced motion gets a plain fade instead.
  */
-const VARS = ["--open-dx", "--open-dy", "--open-s"] as const;
+import { animation } from "../animations/runtime";
+
 let lastUp = { x: 0, y: 0, t: -Infinity };
-let clear = 0;
+let origin: { r: DOMRect | undefined; t: number } | null = null;
 
 // Where the last tap or click landed: the origin when the caller has no element to point at
 // (the cover in the details panel, a Continue reading card, a search hit).
@@ -16,7 +17,6 @@ if (typeof window !== "undefined") {
 
 /** Call just before the reader mounts, with the element the book is opening from if there is one. */
 export function markOpenOrigin(from?: Element | null) {
-  const root = document.documentElement.style;
   let r = from?.getBoundingClientRect();
   if (!r?.width) {
     const focused = document.activeElement;
@@ -27,15 +27,13 @@ export function markOpenOrigin(from?: Element | null) {
           ? focused.getBoundingClientRect()
           : undefined;
   }
-  clearTimeout(clear);
-  if (!r) return VARS.forEach((v) => root.removeProperty(v));
-  const w = innerWidth;
-  const h = innerHeight;
-  // Start as big as the book (at least a small card) with its centre on the book's centre.
-  const s = Math.min(0.7, Math.max(0.12, r.width / w, r.height / h));
-  root.setProperty("--open-dx", `${(r.left + r.width / 2 - w / 2).toFixed(1)}px`);
-  root.setProperty("--open-dy", `${(r.top + r.height / 2 - h / 2).toFixed(1)}px`);
-  root.setProperty("--open-s", s.toFixed(3));
+  origin = { r, t: performance.now() };
+}
+
+/** The reader is mounting: play the opening animation on it. */
+export function playOpen(reader: HTMLElement) {
   // A reader opened later by other means (Forward, a link) shouldn't fly in from a stale spot.
-  clear = window.setTimeout(() => VARS.forEach((v) => root.removeProperty(v)), 600);
+  const r = origin && performance.now() - origin.t < 600 ? origin.r : undefined;
+  origin = null;
+  animation("open").play(reader, r ?? null);
 }

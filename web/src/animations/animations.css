@@ -1,0 +1,180 @@
+/* The animation playground (#18), at #playground. Loaded with its chunk, never with the shelf page. Tokens only. */
+
+.play {
+  max-width: 1040px;
+  margin: 0 auto;
+}
+.play__off {
+  margin-top: var(--space-3);
+}
+.play__labs {
+  max-width: 420px;
+  margin: var(--space-4) auto 0;
+  text-align: left;
+}
+.play__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .play__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.play__modules {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.play__module {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-m);
+  border: 1px solid var(--hairline);
+  background: var(--surface);
+}
+.play__module.is-previewing {
+  border-color: var(--hairline-strong);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+}
+.play__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-m);
+}
+.play__in-use {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.play__module .sg__use {
+  margin: var(--space-1) 0 0;
+}
+.play__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+/* The stand-ins the previews play on. */
+.play__stage {
+  position: relative;
+  height: 260px;
+  overflow: hidden;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--hairline);
+  background: var(--skylight), linear-gradient(to bottom, var(--wall-top), var(--wall) 70%);
+}
+.play__ledge {
+  position: absolute;
+  inset: auto 0 0;
+  height: 40px;
+  border-top: 1px solid var(--hairline-strong);
+  background: var(--surface-inset);
+}
+.play__book {
+  position: absolute;
+  left: 18%;
+  bottom: 40px;
+  display: grid;
+  place-items: end center;
+  width: 62px;
+  height: 92px;
+  padding: 8px 6px;
+  border-radius: 2px 4px 4px 2px;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.25), transparent 14%), #2f4b6e;
+  box-shadow: var(--shadow-2);
+  color: #f3efe6;
+  font: 600 9px/1.2 var(--font-serif);
+  text-align: center;
+}
+.play__reader {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 28px 1fr;
+  background: var(--surface-raised);
+}
+.play__bar {
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+}
+.play__lines {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 22px 14%;
+}
+.play__lines span {
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--hairline-strong);
+}
+.play__stage--turn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-3);
+}
+.play__page-frame {
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  background: var(--surface-inset);
+}
+.play__page {
+  position: relative;
+  height: 100%;
+  padding: var(--space-5) var(--space-5) var(--space-6);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+  font: var(--text-base) / 1.6 var(--font-serif);
+  color: var(--ink);
+}
+.play__page p {
+  margin: 0;
+}
+.play__folio {
+  position: absolute;
+  bottom: var(--space-3);
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--ink-faint);
+}
+.play__stage--shelf {
+  --floor: 40px;
+}
+.play__stage--shelf::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--floor);
+  border-top: 1px solid var(--hairline-strong);
+  background: var(--surface-inset);
+}
+/* Also .stage__books, where shelf ambience modules put their layers behind. */
+.play__stage .play__spines {
+  position: absolute;
+  inset: 30px 12% var(--floor);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+.play__spines span {
+  width: 22px;
+  border-radius: 2px 2px 0 0;
+  box-shadow:
+    inset 2px 0 0 rgba(255, 255, 255, 0.08),
+    inset -3px 0 0 rgba(0, 0, 0, 0.18);
+}

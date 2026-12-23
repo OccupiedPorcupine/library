@@ -91,3 +91,21 @@ test("prefs need a session", async () => {
     await app.close();
   }
 });
+
+test("animation choices and the labs flag are kept per user (#18)", async () => {
+  const app = await signedIn();
+  try {
+    const res = await put(app, { prefs: { animOpen: "jacket", animTurn: "fade", animShelf: "default", labs: true } });
+    assert.equal(res.statusCode, 200);
+    const after = (await get(app)).json();
+    assert.deepEqual(after.prefs, { animOpen: "jacket", animTurn: "fade", animShelf: "default", labs: true });
+    assert.ok(after.at.animTurn);
+    // An id this server doesn't know is kept (a newer client may have the module); junk is refused.
+    assert.equal((await put(app, { prefs: { animTurn: "page-curl-2" } })).json().prefs.animTurn, "page-curl-2");
+    assert.equal((await put(app, { prefs: { animOpen: "<script>" } })).statusCode, 400);
+    assert.equal((await put(app, { prefs: { animOpen: "x".repeat(41) } })).statusCode, 400);
+    assert.equal((await put(app, { prefs: { labs: "yes" } })).statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});

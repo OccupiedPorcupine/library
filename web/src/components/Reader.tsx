@@ -19,6 +19,8 @@ import { PageLabels } from "../lib/pageLabels";
 import { serial, ThumbStrip, type ThumbSource } from "./ThumbStrip";
 import { BookmarkIcon, MarksPanel, NoteEditor, NotesIcon, SearchIcon, SelectionMenu, ThumbsIcon } from "./Marks";
 import { REFLOW_FORMAT, ReflowToggle, useReflow } from "./ReflowToggle";
+import { playOpen } from "../lib/openTransition";
+import { animation, reducedMotion } from "../animations/runtime";
 
 // PDF reflow (#16) loads only when a PDF is switched to it.
 const PdfReflowView = lazy(() => import("./PdfReflowView").then((m) => ({ default: m.PdfReflowView })));
@@ -129,6 +131,8 @@ export function Reader({ bookId, at, onClose: closeReader, onProgress }: Props) 
   const goRef = useRef<(target: string) => void>(() => {});
   const saveTimer = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
+  // Appear from the book it was opened from (#9), before the first paint.
+  useLayoutEffect(() => playOpen(rootRef.current!), []);
   const isPdf = book?.format === "pdf";
   // PDF text reflow (#16): per book; zoom and the settings shown follow the text, not the page.
   const reflow = useReflow(bookId, isPdf);
@@ -1113,8 +1117,6 @@ function bookCss(theme: ResolvedTheme, size = 1, t: Typography = DEFAULT_TYPOGRA
   `;
 }
 
-const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady, zoom, pinch, fitRef, originRef, seekRef, searchRef, thumbRef, zoomKey, typo, theme, rtl, marks, markList, clearSel }: EngineProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   // The visible range of the last relocate: what a snapshot copies (#73).
@@ -1126,6 +1128,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
   // crosses into another chapter can slide in from the same side.
   const cbzIndex = useRef(0);
   const turnRef = useRef<{ side: -1 | 1; at: number } | null>(null);
+  const turnAnim = useRef<Animation | null>(null);
   const sectionRef = useRef<number | null>(null);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
@@ -1220,6 +1223,7 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
     const view = viewRef.current;
     if (!view) return;
     turnRef.current = { side, at: performance.now() };
+    view.renderer.toggleAttribute("animated", animation("turn").slide);
     void (side < 0 ? view.goLeft() : view.goRight());
   }, []);
 
@@ -1275,19 +1279,16 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
         // Comics are ready when their picture is drawn (below), not when the page is located.
         if (book.format !== "cbz") onReady();
         onReport(loc.fraction ?? 0, loc.cfi, loc.tocItem?.label?.trim(), book.format === "cbz" && loc.section ? { page: loc.section.current + 1, pages: loc.section.total } : undefined);
-        // Pages within a chapter slide in the renderer itself; a new chapter is a fresh page,
-        // so slide that in from the side the reader turned towards.
+        // The page-turn module (#18) animates the new page. The default lets pages within a chapter
+        // slide in the renderer itself, and slides a new chapter (a fresh page) in from the side the
+        // reader turned towards. A turn into a new chapter can land twice: the second one replays.
         const section = loc.section?.current ?? null;
         const t = turnRef.current;
         const changed = section !== sectionRef.current && sectionRef.current !== null;
-        if (changed && t && performance.now() - t.at < 1500 && !reducedMotion()) {
-          view.renderer.animate(
-            [
-              { transform: `translateX(${t.side * 38}%)`, opacity: 0.35 },
-              { transform: "translateX(0)", opacity: 1 },
-            ],
-            { duration: 360, easing: "cubic-bezier(0.22, 0.8, 0.2, 1)" },
-          );
+        const anim = animation("turn");
+        if (t && performance.now() - t.at < 1500 && (changed || !anim.slide)) {
+          turnAnim.current?.cancel();
+          turnAnim.current = anim.play?.(view.renderer, { side: t.side, chapter: changed }) ?? null;
         }
         // A turn can report several locations; only the chapter change uses it up.
         if (changed) turnRef.current = null;
@@ -1323,8 +1324,9 @@ function FoliateViewer({ book, start, goRef, onReport, onError, snapRef, onReady
         comic.dir = "rtl";
         await view.open(comic);
       } else await view.open(file);
-      // Slide between pages, following a finger on touch screens (foliate's "animated" mode).
-      if (!reducedMotion()) view.renderer.setAttribute("animated", "");
+      // Slide between pages, following a finger on touch screens (foliate's "animated" mode), unless
+      // the page-turn module (#18) animates pages itself or motion is off.
+      if (animation("turn").slide) view.renderer.setAttribute("animated", "");
       view.renderer.setAttribute("max-inline-size", `${MARGINS[typeRef.current.margin].maxInline}px`);
       view.renderer.setAttribute("margin", `${MARGINS[typeRef.current.margin].margin}px`);
       view.renderer.setAttribute("gap", "6%");

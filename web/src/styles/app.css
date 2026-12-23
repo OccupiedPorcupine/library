@@ -1709,23 +1709,7 @@ button.toc__row:focus-visible .toc__go {
   display: grid;
   grid-template-rows: auto 1fr auto;
   background: var(--skylight), var(--wall);
-  /* Grows out of the book it was opened from (#9, lib/openTransition.ts). No fill: once done, no transform is left behind. */
-  animation: open-book 220ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
-}
-@keyframes open-book {
-  from {
-    opacity: 0;
-    transform: translate(var(--open-dx, 0px), var(--open-dy, 0px)) scale(var(--open-s, 0.96));
-  }
-  45% {
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  /* A plain fade. Set in ms here because the motion tokens are 0 under reduced motion. */
-  .reader {
-    animation: fade 180ms ease-out backwards;
-  }
+  /* Opening a book animates from script: lib/openTransition.ts and the "open" slot in animations/ (#9, #18). */
 }
 .reader__bar {
   display: flex;
@@ -3779,6 +3763,33 @@ button.toc__row:focus-visible .toc__go {
 }
 .settings__device .btn {
   justify-self: start;
+}
+/* Settings › Animations (#18, animations/AnimationSettings.tsx). */
+.settings__anim {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.settings__anim .settings__label {
+  margin: 0;
+}
+.settings__anim .settings__styleguide {
+  margin-top: 2px;
+}
+.anim-select {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink-soft);
+}
+.anim-select .field__input {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 13px;
 }
 .settings__warn {
   margin: 0;
