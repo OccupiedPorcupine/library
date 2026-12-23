@@ -23,6 +23,7 @@ export const MODULES: AnimationModule[] = [
 
   { slot: "shelf", id: "default", name: "Standard", description: "The shelves as they are.", load: builtin("shelf", "default") },
   { slot: "shelf", id: "none", name: "Off", description: "Nothing added to the shelves.", load: builtin("shelf", "none") },
+  { slot: "shelf", id: "lamplight", name: "Lamplight", description: "A warm pool of light drifts slowly along each shelf.", experimental: true, load: () => import("./shelf/lamplight") },
 ];
 
 export const SLOT_NAMES: Record<Slot, string> = { open: "Opening a book", turn: "Turning pages", shelf: "Shelves" };
