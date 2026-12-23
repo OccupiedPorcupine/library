@@ -108,6 +108,38 @@ test("changes from another site, sibling subdomains included, are refused; reads
   }
 });
 
+test("routes added since (#112 conversion, #113 Server-Timing) keep their own headers and the write guard", async () => {
+  const config = testConfig();
+  config.storageTiming = { header: true, log: false };
+  const { app } = await buildApp(config, { logger: false, background: false });
+  try {
+    await signIn(app);
+    const upload = await app.inject({
+      method: "POST",
+      url: "/api/books",
+      headers: { "content-type": "multipart/form-data; boundary=x" },
+      payload: `--x\r\nContent-Disposition: form-data; name="file"; filename="notes.txt"\r\nContent-Type: text/plain\r\n\r\nHello there, this is a book.\r\n--x--\r\n`,
+    });
+    const id = upload.json().results[0].book.id as string;
+    assert.equal((await app.inject({ url: "/api/convert" })).headers["cache-control"], "private, no-store");
+    const original = await app.inject({ url: `/api/books/${id}/original` });
+    assert.equal(original.headers["cache-control"], "private, no-cache", "a route's own Cache-Control wins");
+    assert.match(String(original.headers["server-timing"]), /storage[-a-z]*;dur=/, "Server-Timing survives the security headers");
+    assert.equal(original.headers["content-security-policy"], "default-src 'none'; frame-ancestors 'none'; sandbox");
+    const file = await app.inject({ url: `/api/books/${id}/file` });
+    assert.match(String(file.headers["server-timing"]), /storage[-a-z]*;dur=/);
+    assert.equal(file.headers["cache-control"], "private, max-age=31536000, immutable");
+    // Asking for a conversion is a write: refused from another site, never by the guard from this one.
+    const cross = await app.inject({ method: "POST", url: `/api/books/${id}/convert`, headers: { "sec-fetch-site": "cross-site" } });
+    assert.equal(cross.statusCode, 403);
+    assert.equal(cross.json().error, "Cross-site request refused");
+    const same = await app.inject({ method: "POST", url: `/api/books/${id}/convert`, headers: { "sec-fetch-site": "same-origin" } });
+    assert.notEqual(same.json().error, "Cross-site request refused", `same-origin: ${same.statusCode} ${same.body}`);
+  } finally {
+    await app.close();
+  }
+});
+
 test("every API response is private: JSON and errors are never stored, files only by the browser", async () => {
   const { app } = await buildApp(testConfig(), { logger: false, background: false });
   try {
