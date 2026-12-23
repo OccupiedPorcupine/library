@@ -12,6 +12,7 @@ Standard library only, so the image needs nothing besides Calibre and Python.
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -33,7 +34,12 @@ busy = threading.Lock()
 
 
 def last_lines(text, n=3):
+    """The reason Calibre gives: the message of the exception that stopped it, else its last lines."""
     lines = [l.strip() for l in text.splitlines() if l.strip()]
+    for line in reversed(lines):
+        m = re.match(r"^[\w.]*(Error|Exception): (.+)$", line)
+        if m:
+            return m.group(2)[:500]
     return " ".join(lines[-n:])[:500]
 
 

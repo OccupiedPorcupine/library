@@ -168,7 +168,7 @@ export class LocalConverter implements Converter {
       const child = spawn(this.command, args, {
         cwd,
         detached: true,
-        stdio: ["ignore", "ignore", "pipe"],
+        stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, QT_QPA_PLATFORM: "offscreen", HOME: cwd },
       });
       try {
@@ -189,9 +189,12 @@ export class LocalConverter implements Converter {
       const timer = setTimeout(() => kill(new ConvertError("timeout", `The conversion took longer than ${Math.round(this.limits.timeoutMs / 1000)} s.`)), this.limits.timeoutMs);
       const onAbort = () => kill(new ConvertError("aborted", "Stopped"));
       signal?.addEventListener("abort", onAbort, { once: true });
-      child.stderr.on("data", (d: Buffer) => {
-        if (err.length < 8000) err += d.toString();
-      });
+      // Calibre logs to both; only the end matters (the reason it stopped).
+      const keep = (d: Buffer) => {
+        err = (err + d.toString()).slice(-8000);
+      };
+      child.stdout.on("data", keep);
+      child.stderr.on("data", keep);
       const done = () => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
@@ -213,6 +216,11 @@ export class LocalConverter implements Converter {
 /** The most telling line of Calibre's error output (the last non-empty one). */
 export function lastLine(s: string): string {
   const lines = s.split("\n").map((l) => l.trim()).filter(Boolean);
+  // The message of the exception that stopped Calibre, without the traceback around it.
+  for (const l of [...lines].reverse()) {
+    const m = /^[\w.]*(?:Error|Exception): (.+)$/.exec(l);
+    if (m) return m[1]!.slice(0, 500);
+  }
   return (lines.at(-1) ?? "").slice(0, 500);
 }
 
