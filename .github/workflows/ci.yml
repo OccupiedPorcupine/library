@@ -57,6 +57,32 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # The optional converter sidecar (converter/, #15): built to catch a broken Dockerfile, then a health
+  # check and one real conversion of a small RTF. Not published; people build it with the compose profile.
+  converter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.4.0
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: converter
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: library-converter:ci
+          cache-from: type=gha,scope=converter
+          cache-to: type=gha,mode=max,scope=converter
+      - name: Convert an RTF
+        run: |
+          docker run -d --name conv --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8090:8080 library-converter:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8090/health && break; sleep 1; done
+          printf '{\\rtf1\\ansi {\\b Chapter One}\\par The keeper climbed the stairs.\\par}' > book.rtf
+          code=$(curl -s -o out.epub -w '%{http_code}' --data-binary @book.rtf "http://127.0.0.1:8090/convert?from=rtf")
+          test "$code" = 200 || { cat out.epub; docker logs conv; exit 1; }
+          unzip -p out.epub mimetype | grep -q 'application/epub+zip'
+          unzip -p out.epub '*.html' '*.xhtml' 2>/dev/null | grep -q 'keeper climbed'
+
   # Only for pushes to main, and only after the checks and the image build passed. The home lab
   # pulls this image (scripts/deploy/library-update.sh).
   publish:

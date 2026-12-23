@@ -21,7 +21,8 @@ const STATUS_SQL: Record<ReadStatus, string> = {
 
 export interface NoteHit {
   annotation: Annotation;
-  book: Pick<BookDto, "id" | "title" | "author" | "coverUrl" | "spineColor">;
+  /** `convertedAt`: the book is read from a converted copy made then (#15); older highlights belong to the original. */
+  book: Pick<BookDto, "id" | "title" | "author" | "coverUrl" | "spineColor"> & { convertedAt: string | null };
 }
 
 export function searchBooks(db: Db, opts: { q?: string; format?: string; status?: string; limit?: number }): BookDto[] {
@@ -65,19 +66,19 @@ export function searchNotes(db: Db, opts: { q?: string; color?: string; bookId?:
     match
       ? db
           .prepare(
-            `SELECT a.*, b.title AS b_title, b.author AS b_author, b.cover_key, b.updated_at AS b_updated, b.spine_color
+            `SELECT a.*, b.title AS b_title, b.author AS b_author, b.cover_key, b.updated_at AS b_updated, b.spine_color, b.converted_at AS b_converted
              FROM annotation_search s JOIN annotations a ON a.id = s.annotation_id JOIN books b ON b.id = a.book_id
              WHERE annotation_search MATCH ? AND ${where.join(" AND ")} ORDER BY bm25(annotation_search, 0, 0, 1, 2) LIMIT ?`,
           )
           .all(match, ...params, limit)
       : db
           .prepare(
-            `SELECT a.*, b.title AS b_title, b.author AS b_author, b.cover_key, b.updated_at AS b_updated, b.spine_color
+            `SELECT a.*, b.title AS b_title, b.author AS b_author, b.cover_key, b.updated_at AS b_updated, b.spine_color, b.converted_at AS b_converted
              FROM annotations a JOIN books b ON b.id = a.book_id
              WHERE ${where.join(" AND ")} ORDER BY b.title COLLATE NOCASE, a.fraction, a.created_at LIMIT ?`,
           )
           .all(...params, limit)
-  ) as (Row & { b_title: string; b_author: string | null; cover_key: string | null; b_updated: string; spine_color: string })[];
+  ) as (Row & { b_title: string; b_author: string | null; cover_key: string | null; b_updated: string; spine_color: string; b_converted: string | null })[];
   return rows.map((r) => ({
     annotation: toAnnotation(r),
     book: {
@@ -86,6 +87,7 @@ export function searchNotes(db: Db, opts: { q?: string; color?: string; bookId?:
       author: r.b_author,
       coverUrl: r.cover_key ? `/api/books/${r.book_id}/cover?v=${encodeURIComponent(r.b_updated)}` : null,
       spineColor: r.spine_color,
+      convertedAt: r.b_converted,
     },
   }));
 }

@@ -2,7 +2,10 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 
-export type Format = "epub" | "pdf" | "cbz" | "txt" | "md" | "mobi" | "azw3" | "fb2";
+export type Format = "epub" | "pdf" | "cbz" | "txt" | "md" | "mobi" | "azw3" | "fb2" | ConvertOnlyFormat;
+
+/** Formats the reader can't open at all: imported only when a converter is set up (#15), then read as EPUB. */
+export type ConvertOnlyFormat = "docx" | "odt" | "rtf" | "djvu" | "lit" | "pdb" | "chm";
 
 export interface BookRow {
   id: string;
@@ -51,6 +54,18 @@ export interface BookRow {
   progress_updated_at: string | null;
   /** Name of the device that wrote them, e.g. "iPhone". */
   progress_device: string | null;
+  /** EPUB made from the original by the converter (#15): its storage key, size and hash; null when there is none. */
+  converted_key: string | null;
+  converted_size: number | null;
+  converted_hash: string | null;
+  /** When the converted copy was made. Progress and annotations from before belong to the original. */
+  converted_at: string | null;
+  /** A conversion asked for and not finished ("queued", "converting"), or the last one that "failed". */
+  convert_state: "queued" | "converting" | "failed" | null;
+  convert_error: string | null;
+  /** Where the reader was in the original when the converted copy took over (kept, not used by the reader). */
+  original_locator: string | null;
+  original_progress: number | null;
 }
 
 export interface ShelfSuggestionRow {
@@ -242,6 +257,18 @@ const MIGRATIONS: string[] = [
   // the section's index in foliate's book.sections. The section paths (JSON string[], by index) label the
   // hits in library search and open the book there; NULL for PDFs.
   `ALTER TABLE page_text_status ADD COLUMN sections TEXT;`,
+  // Conversion fallback (#15): an EPUB made from the original by Calibre, stored next to the covers. The original
+  // file and its hash stay as they are; the reader opens the converted copy when there is one.
+  `
+  ALTER TABLE books ADD COLUMN converted_key TEXT;
+  ALTER TABLE books ADD COLUMN converted_size INTEGER;
+  ALTER TABLE books ADD COLUMN converted_hash TEXT;
+  ALTER TABLE books ADD COLUMN converted_at TEXT;
+  ALTER TABLE books ADD COLUMN convert_state TEXT;
+  ALTER TABLE books ADD COLUMN convert_error TEXT;
+  ALTER TABLE books ADD COLUMN original_locator TEXT;
+  ALTER TABLE books ADD COLUMN original_progress REAL;
+  `,
 ];
 
 /**

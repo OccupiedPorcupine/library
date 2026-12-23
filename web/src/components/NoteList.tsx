@@ -1,7 +1,16 @@
 import type { NoteHit } from "../lib/api";
+import { fromOriginal } from "../lib/convert";
 
-/** Where the reader should open for a highlight: a page number for PDFs, else the CFI. */
-export const noteTarget = (h: NoteHit) => (h.annotation.locator.startsWith("page:") ? h.annotation.locator.slice(5) : h.annotation.locator);
+/**
+ * Where the reader should open for a highlight: a page number for PDFs, else the CFI. A highlight made in the
+ * original of a book now read from its converted copy (#15) points nowhere in that copy: open the book instead.
+ */
+export const noteTarget = (h: NoteHit): string | undefined =>
+  fromOriginal(h.book.convertedAt, h.annotation.createdAt)
+    ? undefined
+    : h.annotation.locator.startsWith("page:")
+      ? h.annotation.locator.slice(5)
+      : h.annotation.locator;
 
 /** Highlights and notes, one group per book (hits for the same book are expected to be next to each other). */
 export function NoteList({ hits, onOpen, grouped = true }: { hits: NoteHit[]; onOpen: (h: NoteHit) => void; grouped?: boolean }) {

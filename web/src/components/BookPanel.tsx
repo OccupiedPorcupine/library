@@ -1,5 +1,6 @@
 import { flush as flushOutbox, queueOp } from "../lib/outbox";
 import { KeepDownloaded } from "./KeepDownloaded";
+import { ConvertAction } from "./ConvertAction";
 import { PageNumbers } from "./PageNumbers";
 import { Chip } from "./ui";
 import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
@@ -180,6 +181,10 @@ export function BookPanel({ bookId, onClose, onChanged, onRead, shelves }: Props
               }
             }}
             onRead={onRead}
+            onConverted={async () => {
+              setBook(await api.book(book.id));
+              onChanged();
+            }}
             shelves={shelves}
             onTags={async (name, remove) => {
               try {
@@ -236,6 +241,7 @@ function View({
   onRefresh,
   onFinished,
   onRead,
+  onConverted,
   shelves,
   onShelves,
   onTags,
@@ -246,6 +252,7 @@ function View({
   onRefresh: () => void;
   onFinished: (finished: boolean) => void;
   onRead: (at?: string) => void;
+  onConverted: () => void;
   shelves: { id: string; name: string }[];
   onShelves: (ids: string[]) => void;
   onTags: (name: string, remove: boolean) => Promise<void>;
@@ -261,7 +268,7 @@ function View({
   }
   if (book.language) facts.push(["Language", language(book.language)]);
   if (book.isbn13) facts.push(["ISBN", book.isbn13]);
-  facts.push(["Format", `${book.format.toUpperCase()} · ${fileSize(book.size)}`]);
+  facts.push(["Format", `${book.format.toUpperCase()}${book.convertedFrom ? `, converted from ${book.convertedFrom.toUpperCase()}` : ""} · ${fileSize(book.size)}`]);
   facts.push(["Added", new Date(book.addedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })]);
 
   const from = [...new Set(Object.values(book.sources).filter((s): s is FieldSource => !!s && s !== "user" && s !== "filename"))];
@@ -321,6 +328,7 @@ function View({
             </button>
           </div>
           <KeepDownloaded book={book} />
+          <ConvertAction book={book} onDone={onConverted} />
         </div>
       </div>
 

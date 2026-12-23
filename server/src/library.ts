@@ -4,7 +4,8 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import type { BookRow, Db, ShelfRow, ShelfSuggestionRow } from "./db.js";
 import { importProblem } from "./formats/drm.js";
-import { CONTENT_TYPES, detectFormat, extractMeta, isSupported, titleFromFileName, type TocEntry } from "./formats/index.js";
+import { CONTENT_TYPES, detectFormat, extractMeta, isConvertOnly, isSupported, titleFromFileName, type TocEntry } from "./formats/index.js";
+import { CONVERTED_PREFIX, readingCopy } from "./convert/readingCopy.js";
 import { imageSize, sniffImage } from "./formats/images.js";
 import { repackEpubZip } from "./formats/repack.js";
 import { type AiOptions, aiChat, aiEnabled, aiMetadata, aiSortShelves, CHAT_ACTIONS, type ChatAction } from "./metadata/ai.js";
@@ -42,6 +43,8 @@ export interface BookDto {
   addedAt: string;
   /** Tag names (set in the library overview and the detail panel). */
   tags?: string[];
+  /** The original's format when the book is read from a converted EPUB (#15); `format` is then "epub". */
+  convertedFrom: string | null;
 }
 
 /** Everything the detail panel shows. */
@@ -71,6 +74,11 @@ export interface BookDetailDto extends BookDto {
   progressDevice: string | null;
   /** Printed page numbers (PDFs, #76): where they come from and how many pages have one. */
   pageLabels: LabelSummary | null;
+  /** When the converted copy was made (#15): highlights and bookmarks from before belong to the original. */
+  convertedAt: string | null;
+  /** A conversion waiting, running or failed (#15). */
+  convertState: BookRow["convert_state"];
+  convertError: string | null;
 }
 
 export type MetadataPatch = Partial<Omit<BookMeta, "isbn10">>;
@@ -90,18 +98,21 @@ export interface ShelfDto {
 }
 
 export function toDto(b: BookRow): BookDto {
+  // A converted book is described by the EPUB the reader opens (#15).
+  const r = readingCopy(b);
   return {
     id: b.id,
     title: b.title,
     author: b.author,
-    format: b.format,
-    size: b.file_size,
+    format: r.format,
+    size: r.file_size,
     coverUrl: b.cover_key ? `/api/books/${b.id}/cover?v=${encodeURIComponent(b.updated_at)}` : null,
     spineColor: b.spine_color,
     progress: b.progress,
     finishedAt: b.finished_at,
     progressUpdatedAt: b.progress_updated_at,
     addedAt: b.added_at,
+    convertedFrom: r === b ? null : b.format,
   };
 }
 
@@ -131,8 +142,8 @@ export function toDetailDto(b: BookRow, shelfIds: string[]): BookDetailDto {
   return {
     ...toDto(b),
     ...rowMeta(b),
-    fileName: b.file_name,
-    fileEtag: fileEtag(b),
+    fileName: readingCopy(b).file_name,
+    fileEtag: fileEtag(readingCopy(b)),
     sources: JSON.parse(b.meta_sources || "{}") as Sources,
     metaCheckedAt: b.meta_checked_at,
     lookupPending: false,
@@ -140,6 +151,9 @@ export function toDetailDto(b: BookRow, shelfIds: string[]): BookDetailDto {
     locator: b.locator,
     progressDevice: b.progress_device,
     pageLabels: null,
+    convertedAt: b.converted_at,
+    convertState: b.convert_state,
+    convertError: b.convert_error,
   };
 }
 
@@ -168,6 +182,8 @@ export interface LibraryOptions {
   googleRetryMs?: number;
   /** Called for every newly indexed book (the per-book background job picks it up, #69). */
   onBookAdded?: (id: string) => void;
+  /** Formats only a converter reads (DOCX, RTF...) can be imported: one is set up (#15). */
+  converter?: boolean;
   /** Called after a book is deleted, to remove anything derived from it (page previews, #72). */
   onBookDeleted?: (id: string) => Promise<void> | void;
 }
@@ -273,6 +289,7 @@ export class Library {
     if (repacked) ({ fileName, data } = repacked);
     const format = detectFormat(fileName, data.subarray(0, 128));
     if (!format) throw new HttpError(415, `Unsupported file type: ${fileName}`);
+    if (!this.importable(format)) throw new HttpError(415, this.needsConverter(format));
     const problem = await importProblem(format, data);
     if (problem) throw new HttpError(problem.status, problem.message);
     const hash = crypto.createHash("sha256").update(data).digest("hex");
@@ -289,6 +306,10 @@ export class Library {
       this.adding.delete(fileKey);
     }
   }
+
+  /** Formats only the converter reads are importable only while one is set up (#15). */
+  private importable = (format: string) => !isConvertOnly(format) || !!this.opts.converter;
+  private needsConverter = (format: string) => `${format.toUpperCase()} files can only be added once a converter is set up (see docs/conversion.md).`;
 
   /** Creates the DB row (and cover) for a file already in storage. */
   private async index(id: string, fileKey: string, fileName: string, data: Buffer, hash: string, shelfId?: string) {
@@ -354,7 +375,7 @@ export class Library {
     const listed = new Set<string>();
     for await (const obj of this.storage.list("")) {
       if (this.closed) break;
-      if (obj.key.startsWith("covers/") || known.has(obj.key) || !isSupported(obj.key)) continue;
+      if (obj.key.startsWith("covers/") || obj.key.startsWith(CONVERTED_PREFIX) || known.has(obj.key) || !isSupported(obj.key, this.opts.converter)) continue;
       listed.add(obj.key);
       // Being uploaded right now, or added since the scan started.
       if (this.adding.has(obj.key) || isKnown.get(obj.key)) continue;
@@ -387,7 +408,11 @@ export class Library {
           continue;
         }
         const format = detectFormat(obj.key, data.subarray(0, 128));
-        const problem = format ? await importProblem(format, data) : { message: "Unsupported file type" };
+        const problem = !format
+          ? { message: "Unsupported file type" }
+          : !this.importable(format)
+            ? { message: this.needsConverter(format) }
+            : await importProblem(format, data);
         if (problem) {
           this.scanSeen.set(obj.key, { size: obj.size, reason: problem.message });
           result.rejected.push({ file: obj.key, reason: problem.message });
@@ -1027,6 +1052,7 @@ export class Library {
     this.db.prepare("DELETE FROM books WHERE id = ?").run(id);
     await this.storage.delete(b.file_key);
     if (b.cover_key) await this.storage.delete(b.cover_key);
+    if (b.converted_key) await this.storage.delete(b.converted_key);
     await Promise.resolve(this.opts.onBookDeleted?.(id)).catch((e) => this.opts.log?.("removing derived files", e));
   }
 

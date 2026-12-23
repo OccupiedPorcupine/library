@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { Format } from "../db.js";
+import type { ConvertOnlyFormat, Format } from "../db.js";
 import { extractEpub } from "./epub.js";
 import { extractFb2 } from "./fb2.js";
 import { extractCbz } from "./cbz.js";
@@ -45,6 +45,13 @@ export const CONTENT_TYPES: Record<Format, string> = {
   mobi: "application/x-mobipocket-ebook",
   azw3: "application/vnd.amazon.ebook",
   fb2: "application/x-fictionbook+xml",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  odt: "application/vnd.oasis.opendocument.text",
+  rtf: "application/rtf",
+  djvu: "image/vnd.djvu",
+  lit: "application/x-ms-reader",
+  pdb: "application/vnd.palm",
+  chm: "application/vnd.ms-htmlhelp",
 };
 
 const EXT: Record<string, Format> = {
@@ -60,16 +67,41 @@ const EXT: Record<string, Format> = {
   ".fb2": "fb2",
 };
 
+/** Formats only a converter can make readable (#15). They are imported only when one is set up. */
+const CONVERT_EXT: Record<string, ConvertOnlyFormat> = {
+  ".docx": "docx",
+  ".odt": "odt",
+  ".rtf": "rtf",
+  ".djvu": "djvu",
+  ".djv": "djvu",
+  ".lit": "lit",
+  ".pdb": "pdb",
+  ".chm": "chm",
+};
+
+const CONVERT_ONLY = new Set<string>(Object.values(CONVERT_EXT));
+export const isConvertOnly = (f: string): f is ConvertOnlyFormat => CONVERT_ONLY.has(f);
+
 /** Detects the format from magic bytes, falling back to the extension. */
 export function detectFormat(fileName: string, head: Buffer): Format | null {
-  const ext = EXT[path.extname(fileName).toLowerCase()] ?? null;
-  if (head.subarray(0, 5).toString("latin1") === "%PDF-") return "pdf";
+  const lower = path.extname(fileName).toLowerCase();
+  const ext = EXT[lower] ?? CONVERT_EXT[lower] ?? null;
+  const latin = (from: number, to: number) => head.subarray(from, to).toString("latin1");
+  if (latin(0, 5) === "%PDF-") return "pdf";
   if (head.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
-    // ZIP container: EPUB declares its mimetype as the first entry.
-    if (head.subarray(30, 58).toString("latin1") === "mimetypeapplication/epub+zip") return "epub";
+    // ZIP container: EPUB and ODT declare their mimetype as the first entry.
+    if (latin(30, 58) === "mimetypeapplication/epub+zip") return "epub";
+    if (latin(30, 77) === "mimetypeapplication/vnd.oasis.opendocument.text") return "odt";
+    // A Word file is a zip too; without this it would be taken for a comic.
+    if (ext === "docx" || ext === "odt") return ext;
     return ext === "epub" ? "epub" : "cbz";
   }
-  if (head.subarray(60, 68).toString("latin1") === "BOOKMOBI") return ext === "azw3" ? "azw3" : "mobi";
+  if (latin(60, 68) === "BOOKMOBI") return ext === "azw3" ? "azw3" : "mobi";
+  // Formats only the converter reads (#15), told apart by their own signatures where they have one.
+  if (latin(0, 5) === "{\\rtf") return "rtf";
+  if (latin(0, 8) === "AT&TFORM") return "djvu";
+  if (latin(0, 8) === "ITOLITLS") return "lit";
+  if (latin(0, 4) === "ITSF") return "chm";
   return ext;
 }
 
@@ -107,6 +139,8 @@ export async function extractMeta(format: Format, data: Buffer): Promise<Extract
   }
 }
 
-export function isSupported(fileName: string): boolean {
-  return path.extname(fileName).toLowerCase() in EXT;
+/** Whether a file name looks importable; with a converter set up (#15), formats only it can read count too. */
+export function isSupported(fileName: string, withConverter = false): boolean {
+  const ext = path.extname(fileName).toLowerCase();
+  return ext in EXT || (withConverter && ext in CONVERT_EXT);
 }

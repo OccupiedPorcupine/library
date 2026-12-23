@@ -69,6 +69,19 @@ export const config = {
   exportDir: process.env.EXPORT_DIR ? path.resolve(process.env.EXPORT_DIR) : undefined,
   /** Experiment #74: time storage reads per request, as a Server-Timing header and/or a log line. Off by default. */
   storageTiming: { header: env("STORAGE_TIMING", "false") === "true", log: env("STORAGE_TIMING_LOG", "false") === "true" },
+  /**
+   * Optional conversion to EPUB with Calibre's ebook-convert (#15), off unless one of these is set: the URL
+   * of the converter sidecar (converter/ in this repo), or a local ebook-convert (a name on PATH or a path).
+   */
+  converter: {
+    url: process.env.CONVERTER_URL || undefined,
+    command: process.env.EBOOK_CONVERT_PATH || undefined,
+    timeoutMs: Number(env("CONVERT_TIMEOUT_SECONDS", "300")) * 1000,
+    maxInputBytes: Number(env("CONVERT_MAX_INPUT_MB", "200")) * 1024 * 1024,
+    maxOutputBytes: Number(env("CONVERT_MAX_OUTPUT_MB", "200")) * 1024 * 1024,
+    /** Convert formats the reader can't open at all (DOCX, RTF...) as soon as they are added. */
+    onImport: env("CONVERT_ON_IMPORT", "true") === "true",
+  },
   /** Look for new files in storage this often (#3); 0 turns the periodic scan off. */
   scanIntervalMinutes: Math.max(0, Number(env("SCAN_INTERVAL_MINUTES", "30"))) || 0,
   /** Scan storage after every upload, through the app or into the storage folder (#105). */

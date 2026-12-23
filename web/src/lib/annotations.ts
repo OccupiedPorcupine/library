@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { cacheAnnotation, cachedAnnotations, pullAnnotations, uncacheAnnotation } from "./annotationCache";
 import { queueOp, SYNCED_EVENT } from "./outbox";
+import { fromOriginal } from "./convert";
 
 /**
  * Highlights, notes and bookmarks (#48): the API client, a hook that keeps a book's list in
@@ -83,7 +84,11 @@ const byPosition = (a: Annotation, b: Annotation) => a.fraction - b.fraction || 
  * sent to the server through the outbox (#13), so they work with no connection. Other devices' changes
  * are pulled when the book opens and whenever the outbox has just sent something.
  */
-export function useAnnotations(bookId: string) {
+/**
+ * `convertedAt`: the book is read from a converted EPUB made then (#15). Highlights and bookmarks made
+ * before it point into the original file, so they are left out here (they stay on the server).
+ */
+export function useAnnotations(bookId: string, convertedAt?: string | null) {
   const [list, setList] = useState<Annotation[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -160,5 +165,6 @@ export function useAnnotations(bookId: string) {
     [bookId],
   );
 
-  return { list, error, clearError: () => setError(null), create, update, remove };
+  const shown = useMemo(() => (convertedAt ? list.filter((a) => !fromOriginal(convertedAt, a.createdAt)) : list), [list, convertedAt]);
+  return { list: shown, error, clearError: () => setError(null), create, update, remove };
 }

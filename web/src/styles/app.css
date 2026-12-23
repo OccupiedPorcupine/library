@@ -4029,3 +4029,49 @@ button.toc__row:focus-visible .toc__go {
     width: 22px;
   }
 }
+
+/* Convert to EPUB (#15) */
+.convert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.convert__hint,
+.convert__note {
+  color: var(--ink-soft);
+}
+.convert__hint {
+  flex-basis: 100%;
+  font-size: 12px;
+}
+.convert__hint.is-error {
+  color: var(--danger);
+}
+.convert__note {
+  display: block;
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+.convert__note a {
+  color: inherit;
+  text-decoration: underline;
+}
+.convert__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink-soft);
+}
+.convert--reader {
+  justify-content: center;
+  max-width: 420px;
+  margin: 0 auto;
+  text-align: center;
+}
+.convert--reader .convert__hint {
+  text-align: center;
+}

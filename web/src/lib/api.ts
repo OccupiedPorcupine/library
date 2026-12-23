@@ -20,6 +20,8 @@ export interface Book {
   transfer?: number;
   /** Tag names; set on books from the library overview. */
   tags?: string[];
+  /** The original's format when the book is read from a converted EPUB (#15); `format` is then "epub". */
+  convertedFrom?: string | null;
 }
 
 /** What a storage scan found (#3). */
@@ -70,6 +72,11 @@ export interface BookDetail extends Book {
   tags: string[];
   /** Printed page numbers (PDFs, #76): where they come from and how many pages have one. */
   pageLabels?: Pick<LabelInfo, "source" | "pages" | "numbered" | "override"> | null;
+  /** When the converted copy was made (#15): highlights, bookmarks and positions from before belong to the original. */
+  convertedAt?: string | null;
+  /** A conversion waiting, running or failed (#15), and why it failed. */
+  convertState?: "queued" | "converting" | "failed" | null;
+  convertError?: string | null;
 }
 
 export type MetadataPatch = Partial<
@@ -107,7 +114,8 @@ export interface TextHit extends PageTextHit {
 /** A highlight (with its note) and the book it belongs to. */
 export interface NoteHit {
   annotation: Annotation;
-  book: Pick<Book, "id" | "title" | "author" | "coverUrl" | "spineColor">;
+  /** `convertedAt`: read from a converted copy made then (#15); older highlights belong to the original. */
+  book: Pick<Book, "id" | "title" | "author" | "coverUrl" | "spineColor"> & { convertedAt?: string | null };
 }
 
 export interface ShelfSuggestion {

@@ -8,7 +8,7 @@ A personal library web app: a home for my books with themed shelves, custom anim
 
 ## What works today
 
-- Upload EPUB, PDF, CBZ, MOBI/AZW3, FB2, TXT and Markdown (button or drag and drop). Duplicates are detected.
+- Upload EPUB, PDF, CBZ, MOBI/AZW3, FB2, TXT and Markdown (button or drag and drop). Duplicates are detected. With the optional Calibre converter, DOCX, ODT, RTF, DJVU, LIT, PDB and CHM too, read as EPUB copies (see [docs/conversion.md](docs/conversion.md)).
 - Metadata is gathered automatically, in this order:
   0. Junk such as download-site watermarks, URLs and tool names in the file's metadata is ignored.
   1. **The file:** EPUB package data and table of contents (nav or NCX), PDF info/XMP, bookmarks and an ISBN found on the first pages (page 1 is rendered as the cover), CBZ ComicInfo.xml.
