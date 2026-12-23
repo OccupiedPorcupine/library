@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type NoteHit } from "../lib/api";
 import { COLORS, SWATCH, type AnnotationColor } from "../lib/annotations";
+import { ExportNotes } from "./ExportNotes";
 import { NoteList } from "./NoteList";
 
 /** Every highlight and note across the library, grouped by book; filter by colour or search the text. */
@@ -69,6 +70,8 @@ export default function NotesPanel({ onClose, onOpen }: { onClose: () => void; o
               </button>
             ))}
           </div>
+          {/* Everything, whatever the filter; hidden only when there is nothing to export. */}
+          {hits && (hits.length > 0 || q || color) && <ExportNotes title="Export all notes" />}
         </div>
         <div className="panel__body notes-panel__body">
           {error && <p className="notice">Couldn’t load notes: {error}</p>}
