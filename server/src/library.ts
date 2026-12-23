@@ -491,6 +491,11 @@ export class Library {
     const old = this.getBook(id).cover_key;
     const key = `covers/${id}.${type.ext}`;
     await this.storage.put(key, data, type.contentType);
+    // Deleted meanwhile (an online lookup takes a while): don't leave its cover behind.
+    if (!this.db.prepare("SELECT 1 FROM books WHERE id = ?").get(id)) {
+      await this.storage.delete(key).catch(() => {});
+      throw new HttpError(404, "Book not found");
+    }
     if (old && old !== key) await this.storage.delete(old).catch(() => {});
     const spine = await spineColorFromCover(data);
     this.db

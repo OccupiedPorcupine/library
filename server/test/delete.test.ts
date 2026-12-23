@@ -3,8 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { buildApp } from "../src/app.js";
-import type { BookRow } from "../src/db.js";
+import { openDb, type BookRow } from "../src/db.js";
+import { BookJobs, type JobStep } from "../src/jobs.js";
 import { Library } from "../src/library.js";
+import { LocalStorage } from "../src/storage/local.js";
 import { epub, signIn, testConfig } from "./helpers.js";
 
 type App = Awaited<ReturnType<typeof buildApp>>;
@@ -209,4 +211,49 @@ test("delete: uploading a deleted book again brings it back, and its folder copy
   } finally {
     await b.app.close();
   }
+});
+
+async function bare() {
+  const cfg = testConfig();
+  const db = openDb(cfg.dbPath);
+  const storage = new LocalStorage(cfg.storage.localPath!);
+  await storage.check();
+  return { db, storage, root: cfg.storage.localPath!, library: new Library(db, storage, { background: false }) };
+}
+
+test("delete: a job running for the book neither fails loudly, records anything, nor puts the file back", async () => {
+  const { db, storage, root, library } = await bare();
+  const { book } = await library.addBook("r.txt", Buffer.from("a text book that the job will rewrite"));
+  const key = (db.prepare("SELECT file_key FROM books WHERE id = ?").get(book.id) as { file_key: string }).file_key;
+  // The book is deleted while the job writes the rewritten file.
+  const put = storage.put.bind(storage);
+  storage.put = async (k, data, type) => {
+    if (k === key) await library.deleteBook(book.id);
+    return put(k, data, type);
+  };
+  const logs: string[] = [];
+  const rewrite: JobStep = { name: "rewrite", version: 1, run: async (ctx) => (await ctx.replaceFile(Buffer.from("rewritten")), { status: "done" }) };
+  const after: JobStep = { name: "after", version: 1, run: async () => ({ status: "done" }) };
+  const jobs = new BookJobs(db, storage, [rewrite, after], { gapMs: 0, log: (m) => logs.push(m) });
+  jobs.enqueue(book.id);
+  await jobs.idle();
+  assert.ok(!fs.existsSync(path.join(root, key)), "the rewritten file was taken away again");
+  assert.equal(db.prepare("SELECT count(*) FROM books").pluck().get(), 0);
+  assert.equal(db.prepare("SELECT count(*) FROM book_jobs").pluck().get(), 0);
+  assert.deepEqual(logs, []);
+  assert.equal((await library.scan()).imported, 0);
+  db.close();
+});
+
+test("delete: a cover saved while the book is deleted is not left behind", async () => {
+  const { db, storage, root, library } = await bare();
+  const { book } = await library.addBook("c.epub", await epub("Covered", "Someone"));
+  const put = storage.put.bind(storage);
+  storage.put = async (k, data, type) => {
+    if (k.startsWith("covers/")) await library.deleteBook(book.id);
+    return put(k, data, type);
+  };
+  await assert.rejects(library.setUserCover(book.id, PNG), /not found/);
+  assert.deepEqual(fs.readdirSync(path.join(root, "covers")), []);
+  db.close();
 });
