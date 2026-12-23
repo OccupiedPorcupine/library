@@ -1,0 +1,44 @@
+/* PDF reflow (#16): the switch in the View menu and reading settings, and the reflow view's notes. */
+
+.reflow-hint {
+  margin: 0;
+  padding: 0 12px 6px;
+  max-width: 240px;
+  color: var(--ink-faint);
+  font-size: var(--text-xs, 12px);
+  line-height: 1.4;
+}
+.reflow-row .reflow-hint {
+  grid-column: 1 / -1;
+  max-width: none;
+  padding: 0;
+}
+
+/* First time reflowed: what to expect, once. At the foot of the page, where it hides the least. */
+.reflow-banner {
+  position: absolute;
+  bottom: var(--space-3, 12px);
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+  width: max-content;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 8px 8px 8px 14px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-l);
+  border: 1px solid var(--hairline);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-3), var(--highlight-top);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+  animation: pop var(--med) var(--ease);
+}
+.reflow-banner .btn {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
