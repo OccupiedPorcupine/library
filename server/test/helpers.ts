@@ -24,6 +24,7 @@ export function testConfig(): Config {
     maxUploadBytes: 50 * 1024 * 1024,
     publicUrl: undefined,
     exportDir: undefined,
+    storageTiming: { header: false, log: false },
     scanIntervalMinutes: 0,
     autoSync: false,
     syncDelayMs: 50,
