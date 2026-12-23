@@ -23,6 +23,8 @@
 //   PERF_HEADED=1       show the browser
 //
 // Reading progress is not touched: the harness answers the reader's progress writes itself.
+//
+//   node run.mjs --report a.json [b.json ...]   prints the table again from PERF_OUT files (e.g. home + outside)
 import fs from "node:fs";
 import readline from "node:readline";
 import { chromium } from "playwright";
@@ -30,10 +32,11 @@ import { chromium } from "playwright";
 const env = (k, d) => (process.env[k] === undefined || process.env[k] === "" ? d : process.env[k]);
 const list = (k, d) => env(k, d).split(",").map((s) => s.trim()).filter(Boolean);
 
+const REPORT = process.argv.includes("--report") ? process.argv.slice(process.argv.indexOf("--report") + 1) : null;
 const BASE = env("LIBRARY_URL", "").replace(/\/+$/, "");
-if (!BASE) fail("Set LIBRARY_URL to the library's address, e.g. LIBRARY_URL=http://localhost:8080");
+if (!BASE && !REPORT) fail("Set LIBRARY_URL to the library's address, e.g. LIBRARY_URL=http://localhost:8080");
 const BOOKS = list("PERF_BOOKS", "");
-if (!BOOKS.length) fail("Set PERF_BOOKS to one or more book ids or title fragments, comma-separated");
+if (!BOOKS.length && !REPORT) fail("Set PERF_BOOKS to one or more book ids or title fragments, comma-separated");
 const PROFILES = list("PERF_PROFILES", "none");
 const POLICIES = list("PERF_POLICIES", "fixed");
 const SCENARIOS = list("PERF_SCENARIOS", "open1,open400,turns,toc,search");
@@ -220,23 +223,25 @@ async function runOne(browser, cookies, book, profile, policy, scenario) {
     }
     await page.waitForTimeout(500);
     const s = await page.evaluate(() => window.__readerPerf.summary());
-    return { book: book.title, format: book.format, profile, policy, scenario, summary: s, since, requests: [...requests] };
+    return { book: book.title, format: book.format, profile, policy, scenario, dwell: DWELL, summary: s, since, requests: [...requests] };
   } finally {
     await ctx.close();
   }
 }
 
+const dwellOf = (r) => r.dwell ?? 800;
+
 function storageShare(requests) {
   const timed = requests.filter((r) => r.storage !== null && r.e2e > 0);
-  if (!timed.length) return { n: 0, share: null, medianShare: null, storageMs: null };
+  if (!timed.length) return { n: 0, share: null, medianShare: null, storageMs: null, maxTtfb: null };
   const st = timed.reduce((a, r) => a + r.storage, 0);
   const e2e = timed.reduce((a, r) => a + r.e2e, 0);
-  return { n: timed.length, share: (100 * st) / e2e, medianShare: median(timed.map((r) => (100 * r.storage) / r.e2e)), storageMs: median(timed.map((r) => r.storage)), e2eMs: median(timed.map((r) => r.e2e)) };
+  return { n: timed.length, share: (100 * st) / e2e, medianShare: median(timed.map((r) => (100 * r.storage) / r.e2e)), storageMs: median(timed.map((r) => r.storage)), maxTtfb: Math.max(...timed.map((r) => r.ttfb ?? 0)), e2eMs: median(timed.map((r) => r.e2e)) };
 }
 
 function table(results) {
   const rows = [
-    "| Book | Network | Policy | Scenario | Moves | Wait to first picture, median / p90 (ms) | Wait to page drawn, median / p90 / max (ms) | Waits >100 ms | Fetched (MB) | Wasted (MB) | Requests | Storage share of request time, total / median | Storage read, median (ms) |",
+    "| Book | Network | Policy | Scenario | Moves | Wait to first picture, median / p90 (ms) | Wait to page drawn, median / p90 / max (ms) | Waits >100 ms | Fetched (MB) | Wasted (MB) | Requests | Storage share of request time, total / median | Storage read median, slowest first byte (ms) |",
     "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
   ];
   for (const r of results) {
@@ -247,7 +252,7 @@ function table(results) {
     const vis = r.since ? `${fmt(r.since.visible)} (since load)` : `${fmt(k.visibleMedian)} / ${fmt(k.visibleP90)}`;
     const drawn = r.since ? `${fmt(r.since.drawn)} (since load)` : `${fmt(k.drawnMedian)} / ${fmt(k.drawnP90)} / ${fmt(k.drawnMax)}`;
     const share = ss.n ? `${ss.share.toFixed(1)}% / ${ss.medianShare.toFixed(1)}% (${ss.n} req)` : "– (no Server-Timing)";
-    rows.push(`| ${r.book} | ${r.profile} | ${r.policy} | ${r.scenario}${r.run > 1 ? ` #${r.run}` : ""} | ${k.count} | ${vis} | ${drawn} | ${k.visibleWaits} | ${mb(s.bytes.fetched)} | ${mb(s.bytes.wasted)} | ${s.bytes.requests} | ${share} | ${ss.n ? ss.storageMs.toFixed(1) : "–"} |`);
+    rows.push(`| ${r.book} | ${r.profile} | ${r.policy} | ${r.scenario}${r.scenario.startsWith("open") || dwellOf(r) === 800 ? "" : ` (${dwellOf(r)} ms dwell)`}${r.run > 1 ? ` #${r.run}` : ""} | ${k.count} | ${vis} | ${drawn} | ${k.visibleWaits} | ${mb(s.bytes.fetched)} | ${mb(s.bytes.wasted)} | ${s.bytes.requests} | ${share} | ${ss.n ? `${ss.storageMs.toFixed(1)}, ${ss.maxTtfb.toFixed(1)}` : "–"} |`);
   }
   return rows.join("\n");
 }
@@ -256,7 +261,7 @@ function table(results) {
 function verdicts(results) {
   const out = [];
   for (const r of results.filter((x) => x.policy === "direction" && (x.run ?? 1) === 1)) {
-    const base = results.find((x) => x.policy === "fixed" && x.book === r.book && x.profile === r.profile && x.scenario === r.scenario && (x.run ?? 1) === 1);
+    const base = results.find((x) => x.policy === "fixed" && x.book === r.book && x.profile === r.profile && x.scenario === r.scenario && dwellOf(x) === dwellOf(r) && (x.run ?? 1) === 1);
     if (!base || r.scenario.startsWith("open")) continue;
     const kind = r.scenario === "turns" ? "turn" : "jump";
     const a = base.summary[kind];
@@ -267,9 +272,17 @@ function verdicts(results) {
     const wasteB = r.summary.bytes.wasted;
     const wasteOk = wasteB <= 2 * Math.max(wasteA, 1);
     const keep = (cut >= 30 || removed) && wasteOk;
-    out.push(`- ${r.book}, ${r.profile}, ${r.scenario}: median wait ${fmt(a.drawnMedian)} → ${fmt(b.drawnMedian)} ms (${cut >= 0 ? "-" : "+"}${Math.abs(cut).toFixed(0)}%), visible waits ${a.visibleWaits} → ${b.visibleWaits}, wasted ${mb(wasteA)} → ${mb(wasteB)} MB: **${keep ? "passes" : "does not pass"}** the bar`);
+    out.push(`- ${r.book}, ${r.profile}, ${r.scenario}${dwellOf(r) === 800 ? "" : ` (${dwellOf(r)} ms dwell)`}: median wait ${fmt(a.drawnMedian)} → ${fmt(b.drawnMedian)} ms (${cut >= 0 ? "-" : "+"}${Math.abs(cut).toFixed(0)}%), visible waits ${a.visibleWaits} → ${b.visibleWaits}, wasted ${mb(wasteA)} → ${mb(wasteB)} MB: **${keep ? "passes" : "does not pass"}** the bar`);
   }
   return out.join("\n");
+}
+
+if (REPORT) {
+  const results = REPORT.flatMap((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+  console.log(table(results));
+  const v = verdicts(results);
+  if (v) console.log(`\n### #75: direction-aware vs fixed look-ahead\n\n${v}`);
+  process.exit(0);
 }
 
 const browser = await chromium.launch({ headless: !env("PERF_HEADED", "") });
