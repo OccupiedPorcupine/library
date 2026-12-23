@@ -133,12 +133,20 @@ export class PerfRecorder {
   /** foliate moves: wrap the view so turns and jumps are timed until the next relocate. */
   foliate(view: FoliateView) {
     const v = view as unknown as Record<string, (...a: unknown[]) => unknown>;
+    // goLeft/goRight call next/prev or goTo themselves: only the outermost call is a move.
+    let inside = false;
     const wrap = (name: string, kind: Kind) => {
       const orig = v[name];
       if (typeof orig !== "function") return;
       v[name] = (...args: unknown[]) => {
+        if (inside) return orig.apply(view, args);
         if (this.pending?.kind !== "open") this.start(kind, String(args[0] ?? ""), true);
-        return orig.apply(view, args);
+        inside = true;
+        try {
+          return orig.apply(view, args);
+        } finally {
+          inside = false;
+        }
       };
     };
     for (const m of ["goLeft", "goRight", "next", "prev"]) wrap(m, "turn");
