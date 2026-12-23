@@ -44,6 +44,21 @@ services:
     pids_limit: 256
     networks: [convert]
 
+  # Optional public access through a Cloudflare Tunnel (docs/cloudflare.md). Off unless the "cloudflare" profile is on
+  # (COMPOSE_PROFILES=cloudflare in .env). Point the tunnel's public hostname at http://library:8080.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      # Only the token, not the whole .env: this container has no business with the app's other secrets.
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - library
+    # The default network only: it needs the internet and reaches the app there, never the converter.
+    networks: [default]
+
 networks:
   # Internal: the converter can talk to the app and nothing else.
   convert:
