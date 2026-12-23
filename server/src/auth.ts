@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import crypto from "node:crypto";
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
+import { viaCloudflare } from "./edge.js";
 import { HttpError } from "./library.js";
 
 const COOKIE = "library_session";
@@ -131,6 +132,8 @@ export function registerAuth(app: FastifyInstance, db: Db, config: Config) {
     if (!username) throw new HttpError(400, "Choose a username");
     if (req.body.password.length < 8) throw new HttpError(400, "Use a password of at least 8 characters");
     if (userCount() > 0) throw new HttpError(409, "Setup is already done");
+    // Whoever does setup owns the library, so on a fresh install that must not be anyone who found the public URL.
+    if (viaCloudflare(req, config.publicHostname)) throw new HttpError(403, "Create the owner account over the tailnet first");
     // The hash is slow, so do it first; the count check and insert below are one synchronous step.
     const passwordHash = await argonHash(req.body.password);
     const id = crypto.randomUUID();

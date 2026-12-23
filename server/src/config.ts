@@ -51,6 +51,8 @@ export const config = {
   aiAutoShelve: env("AI_AUTO_SHELVE", "true") === "true",
   /** Behind tailscale serve / cloudflared: believe X-Forwarded-For and X-Forwarded-Proto. */
   trustProxy: parseTrustProxy(env("TRUST_PROXY", "1")),
+  /** The hostname Cloudflare serves the app on (#14), e.g. library.example.com. Requests for it count as from the internet. */
+  publicHostname: (process.env.PUBLIC_HOSTNAME ?? "").trim().toLowerCase() || undefined,
   auth: {
     /** Login failures allowed per IP within the window before it is locked out. */
     maxLoginFailures: Number(env("LOGIN_MAX_FAILURES", "5")),
