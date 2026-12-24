@@ -87,7 +87,7 @@ export async function extractPdf(data: Buffer): Promise<ExtractedMeta> {
     out.cover = await renderCover(doc).catch(() => undefined);
     return out;
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
 }
 
