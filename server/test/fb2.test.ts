@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
-import { createCanvas } from "@napi-rs/canvas";
 import { detectFormat, extractMeta } from "../src/formats/index.js";
 import { extractFb2 } from "../src/formats/fb2.js";
 
-const jpeg = async (w: number, h: number) => Buffer.from(await createCanvas(w, h).encode("jpeg", 80));
+// Committed images rather than ones drawn with @napi-rs/canvas, whose async encode crashed this file (#115).
+const fixture = (name: string) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 
 function fb2(titleInfo: string, opts: { publish?: string; body?: string; binaries?: string } = {}): string {
   return `<?xml version="1.0" encoding="utf-8"?>
@@ -20,8 +21,8 @@ ${opts.binaries ?? ""}
 }
 
 test("FB2: title, authors, annotation, language, series, publisher, ISBN and the coverpage image", async () => {
-  const cover = await jpeg(60, 90);
-  const other = await jpeg(10, 10);
+  const cover = fixture("cover-60x90.jpg");
+  const other = fixture("image-10x10.jpg");
   const xml = fb2(
     `<genre>sf_fantasy</genre>
      <author><first-name>Terry</first-name><last-name>Pratchett</last-name></author>

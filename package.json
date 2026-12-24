@@ -10,5 +10,10 @@
     "start": "npm run start --workspace server",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspace server"
+  },
+  "overrides": {
+    "pdfjs-dist": {
+      "@napi-rs/canvas": "^1.2.1"
+    }
   }
 }

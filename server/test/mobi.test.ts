@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
-import { createCanvas } from "@napi-rs/canvas";
 import { detectFormat, extractMeta } from "../src/formats/index.js";
 import { extractMobi, palmDocDecompress } from "../src/formats/mobi.js";
 import { mobi } from "./ebookFixtures.js";
 
-const jpeg = async (w: number, h: number) => Buffer.from(await createCanvas(w, h).encode("jpeg", 80));
+// A committed JPEG rather than one drawn with @napi-rs/canvas (see fb2.test.ts, #115).
+const cover = fs.readFileSync(new URL("./fixtures/cover-60x90.jpg", import.meta.url));
 const png = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
 
 test("MOBI: title, author, publisher, description, language, ISBN and the EXTH cover", async () => {
-  const cover = await jpeg(60, 90);
   const data = mobi({
     name: "Full Name Title",
     exth: [
