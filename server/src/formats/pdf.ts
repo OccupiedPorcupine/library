@@ -1,9 +1,14 @@
+import { createRequire } from "node:module";
+import path from "node:path";
 import { findIsbn, parseIsbn } from "../metadata/isbn.js";
 import type { ExtractedMeta, TocEntry } from "./index.js";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let pdfjs: Promise<PdfJs> | undefined;
 const loadPdfJs = () => (pdfjs ??= import("pdfjs-dist/legacy/build/pdf.mjs"));
+
+/** pdf.js's wasm decoders for JPEG 2000, JBIG2 and CCITT images (#114): without them a scan's cover comes out blank. */
+const WASM_DIR = path.join(path.dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")), "wasm") + path.sep;
 
 const MAX_TOC = 2000;
 const SAMPLE_CHARS = 8000;
@@ -31,6 +36,7 @@ export async function extractPdf(data: Buffer): Promise<ExtractedMeta> {
     data: new Uint8Array(data),
     disableFontFace: true,
     useSystemFonts: false,
+    wasmUrl: WASM_DIR,
     verbosity: 0,
   }).promise;
   try {
