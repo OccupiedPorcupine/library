@@ -193,7 +193,10 @@ export class BookJobs {
     if (!this.exists(book.id)) {
       // Deleted while the new file was being written: the write put an uploaded book's file back, so take it
       // away again (a file in the owner's books folder is theirs, and stays).
-      if (ownsFile(book)) await this.storage.delete(book.file_key).catch((e) => this.opts.log?.(`removing ${book.file_key}`, e));
+      if (ownsFile(book)) {
+        await this.storage.delete(book.file_key).catch((e) => this.opts.log?.(`removing ${book.file_key}`, e));
+        await this.storage.removeEmptyFolder?.(`books/${book.id}`).catch((e) => this.opts.log?.(`removing books/${book.id}`, e));
+      }
       throw new Error("book was deleted");
     }
     this.db.prepare("UPDATE books SET file_size = ?, file_version = file_version + 1 WHERE id = ?").run(size, book.id);

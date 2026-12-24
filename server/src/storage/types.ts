@@ -34,4 +34,9 @@ export interface Storage {
    * Best effort: changes made on another machine (a NAS share) may go unnoticed.
    */
   watch?(onChange: () => void): () => void;
+  /**
+   * Optional: removes the folder at this prefix if it is empty (never its contents). For drivers with real
+   * folders (local disk); object stores have none to leave behind.
+   */
+  removeEmptyFolder?(prefix: string): Promise<void>;
 }

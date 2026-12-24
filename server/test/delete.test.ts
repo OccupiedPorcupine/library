@@ -124,6 +124,7 @@ test("delete: an uploaded book's file is deleted and a scan doesn't bring the bo
     assert.equal(b.library.getDetail(book.id).fromFolder, false);
     await b.app.inject({ method: "DELETE", url: `/api/books/${book.id}` });
     assert.ok(!fs.existsSync(path.join(b.root, key)));
+    assert.ok(!fs.existsSync(path.dirname(path.join(b.root, key))), "the upload's folder isn't left behind empty");
     const scan = await b.library.scan();
     assert.equal(scan.imported, 0);
     assert.deepEqual(titles(b), []);
@@ -242,6 +243,7 @@ test("delete: a job running for the book neither fails loudly, records anything,
   jobs.enqueue(book.id);
   await jobs.idle();
   assert.ok(!fs.existsSync(path.join(root, key)), "the rewritten file was taken away again");
+  assert.ok(!fs.existsSync(path.dirname(path.join(root, key))), "and so was its folder");
   assert.equal(db.prepare("SELECT count(*) FROM books").pluck().get(), 0);
   assert.equal(db.prepare("SELECT count(*) FROM book_jobs").pluck().get(), 0);
   assert.deepEqual(logs, []);
