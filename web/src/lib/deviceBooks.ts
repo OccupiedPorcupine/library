@@ -159,6 +159,9 @@ async function warmReaderCode(format: string): Promise<void> {
     if (format === "pdf") {
       await import("pdfjs-dist");
       await fetch((await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default);
+      // The JPEG 2000 and JBIG2 decoders (#114): a kept scan may need them with no connection.
+      const { wasmUrl, wasmFiles } = await import("virtual:pdfjs-wasm");
+      await Promise.all(wasmFiles.map((f) => fetch(wasmUrl + f)));
     }
   } catch {
     // best effort: the reader fetches them itself when it can

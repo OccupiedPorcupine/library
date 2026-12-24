@@ -10,13 +10,20 @@
 import { api } from "./api";
 import { BLOCK, openBook, peek, removeBook } from "./chunkStore";
 import { fetchPart, StaleFileError } from "./fileFetch";
+import { wasmUrl } from "virtual:pdfjs-wasm";
 
 /** pdf.js range size: one store block. */
 export const RANGE_CHUNK = BLOCK;
 
+/**
+ * Where pdf.js finds its wasm decoders for JPEG 2000 and JBIG2 images (#114), in every source below. They
+ * are only fetched when a page has such an image (by this page, then handed to the worker).
+ */
+const decoders = { wasmUrl };
+
 /** Plain options (no transport): used when the server can't do ranges or the store fails. */
 function plainSource(bookId: string) {
-  return { url: api.fileUrl(bookId), disableStream: true, disableAutoFetch: true, rangeChunkSize: RANGE_CHUNK };
+  return { url: api.fileUrl(bookId), disableStream: true, disableAutoFetch: true, rangeChunkSize: RANGE_CHUNK, ...decoders };
 }
 
 /**
@@ -71,7 +78,7 @@ export async function pdfSource(bookId: string, etagHint?: string) {
         );
       }
     }
-    return { range: new Transport(), rangeChunkSize: RANGE_CHUNK, disableAutoFetch: true, disableStream: true };
+    return { range: new Transport(), rangeChunkSize: RANGE_CHUNK, disableAutoFetch: true, disableStream: true, ...decoders };
   } catch (e) {
     console.warn("PDF chunk store unavailable, loading directly", e);
     return plainSource(bookId);
