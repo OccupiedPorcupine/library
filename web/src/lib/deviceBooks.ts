@@ -15,7 +15,6 @@ import { dbGet, dbPut } from "./deviceDb";
 import { deleteKept, getKept, listKept, putKept, type DeviceCopy, type KeptBook } from "./deviceRecords";
 import { DeviceWriter, deviceFileName, deviceSupported, listDeviceFiles, readDeviceFile, removeDeviceFile } from "./deviceFiles";
 import { fetchPart, StaleFileError } from "./fileFetch";
-import { wasmFiles, wasmUrl } from "virtual:pdfjs-wasm";
 
 /** Bytes fetched and written per step (8 blocks, one request). */
 const STEP = 8 * BLOCK;
@@ -159,6 +158,7 @@ async function warmReaderCode(format: string): Promise<void> {
       await import("pdfjs-dist");
       await fetch((await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default);
       // The JPEG 2000 and JBIG2 decoders (#114): a kept scan may need them with no connection.
+      const { wasmUrl, wasmFiles } = await import("virtual:pdfjs-wasm");
       await Promise.all(wasmFiles.map((f) => fetch(wasmUrl + f)));
     }
   } catch {
