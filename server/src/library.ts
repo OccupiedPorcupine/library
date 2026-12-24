@@ -1109,7 +1109,11 @@ export class Library {
     this.queued.delete(id);
     // The row is gone, so a file that can't be removed now is only left over, never shown again.
     const remove = (key: string) => this.storage.delete(key).catch((e) => this.opts.log?.(`removing ${key}`, e));
-    if (fileDeleted) await remove(b.file_key);
+    if (fileDeleted) {
+      await remove(b.file_key);
+      // An upload's folder held only its file: don't leave the empty folder behind.
+      await this.storage.removeEmptyFolder?.(`books/${b.id}`).catch((e) => this.opts.log?.(`removing books/${b.id}`, e));
+    }
     if (b.cover_key) await remove(b.cover_key);
     if (b.converted_key) await remove(b.converted_key);
     await Promise.resolve(this.opts.onBookDeleted?.(id)).catch((e) => this.opts.log?.("removing derived files", e));
