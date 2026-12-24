@@ -40,7 +40,7 @@ export async function* pageTexts(data: Buffer): AsyncGenerator<{ page: number; p
       }
     }
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
 }
 

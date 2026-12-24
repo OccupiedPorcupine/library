@@ -240,6 +240,6 @@ test("real pdf.js text: header, footer and paragraphs from a generated PDF", asy
     assert.ok(all.includes("long enough to-day") || all.includes("long enough today"), all);
     assert.deepEqual(blocks.flatMap(pagesIn), [1, 2, 3], "every page has its marker, in order");
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
 });

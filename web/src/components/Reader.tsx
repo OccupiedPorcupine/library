@@ -1511,7 +1511,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
       // Range requests: big PDFs show their first pages before the whole file arrives.
       loaded = await pdfjs.getDocument(await (await import("../lib/pdfLoad")).pdfSource(book.id, book.fileEtag)).promise;
-      if (cancelled) return void loaded.destroy();
+      if (cancelled) return void loaded.loadingTask.destroy();
       const first = await loaded.getPage(1);
       const vp = first.getViewport({ scale: 1 });
       setRatio(vp.height / vp.width);
@@ -1520,7 +1520,7 @@ function PdfView({ book, start, goRef, onReport, onError, zoom, preview, smooth,
     })().catch((e: Error) => !cancelled && onError(e.message));
     return () => {
       cancelled = true;
-      void loaded?.destroy();
+      void loaded?.loadingTask.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id]);

@@ -228,7 +228,7 @@ export async function storePageLabels(db: Db, bookId: string, data: Buffer): Pro
     pages = doc.numPages;
     own = usePdfLabels(await doc.getPageLabels().catch(() => null), pages);
   } finally {
-    await doc.destroy();
+    await doc.loadingTask.destroy();
   }
   let source: StatusRow["source"] = "none";
   let labels = own;

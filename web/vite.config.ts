@@ -6,11 +6,13 @@ import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
 /**
- * pdf.js 5 decodes JPEG 2000 and JBIG2 images with wasm modules, which it fetches by fixed names from the
+ * pdf.js decodes JPEG 2000, JBIG2 and CCITT images with wasm modules, which it fetches by fixed names from the
  * `wasmUrl` folder (#114). This puts them in a folder under /assets/ named after their content, so each
  * version gets a new path (cached for good, like every other built file, and listed for the service worker)
  * and the folder is exported as `virtual:pdfjs-wasm`. Only fetched when a PDF has such an image.
  * The *_nowasm_fallback.js files and qcms (ICC colour, only used when the worker fetches for itself) are left out.
+ * So is pdf.js 6's optional renderer worker (pdf.renderer.mjs, #119): `GlobalWorkerOptions.rendererSrc` is
+ * never set, so pages are drawn on the main thread as before.
  */
 const pdfjsWasm = (): Plugin => {
   const src = path.join(path.dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")), "wasm");
