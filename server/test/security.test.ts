@@ -55,6 +55,35 @@ test("the page gets a CSP that blocks inline and blob: scripts but allows its ow
   }
 });
 
+test("pdf.js's worker and wasm decoders (#114) get no page CSP, so wasm compiles in the worker without loosening the page's policy", async () => {
+  const config = withWebDist();
+  const assets = path.join(config.webDist, "assets");
+  fs.writeFileSync(path.join(assets, "pdf.worker.min-abc.mjs"), "self.onmessage = () => {};");
+  fs.mkdirSync(path.join(assets, "pdfjs-wasm-abc"));
+  fs.writeFileSync(path.join(assets, "pdfjs-wasm-abc", "openjpeg.wasm"), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  const { app } = await buildApp(config, { logger: false, background: false });
+  try {
+    // A dedicated worker runs under the CSP of its own script's response, not the page's: none here, so the worker may
+    // compile the JPEG 2000 / JBIG2 decoders. If built files ever get a CSP, the worker's needs 'wasm-unsafe-eval'.
+    const worker = await app.inject({ url: "/assets/pdf.worker.min-abc.mjs" });
+    assert.equal(worker.statusCode, 200);
+    assert.match(String(worker.headers["content-type"]), /javascript/);
+    assert.equal(worker.headers["content-security-policy"], undefined);
+    // The decoders: fetched by the page (connect-src 'self'), cached for good like every built file.
+    const wasm = await app.inject({ url: "/assets/pdfjs-wasm-abc/openjpeg.wasm" });
+    assert.equal(wasm.statusCode, 200);
+    assert.equal(wasm.headers["content-type"], "application/wasm");
+    assert.equal(wasm.headers["cache-control"], "public, max-age=31536000, immutable");
+    assert.equal(wasm.headers["content-security-policy"], undefined);
+    // ...and the page itself still may not compile wasm or eval anything.
+    const page = String((await app.inject({ url: "/" })).headers["content-security-policy"]);
+    assert.doesNotMatch(page, /wasm-unsafe-eval|unsafe-eval/);
+    assert.match(page, /connect-src 'self'/);
+  } finally {
+    await app.close();
+  }
+});
+
 test("API responses, files included, carry a sandboxing CSP and no HSTS over plain HTTP", async () => {
   const { app } = await buildApp(testConfig(), { logger: false, background: false });
   try {
