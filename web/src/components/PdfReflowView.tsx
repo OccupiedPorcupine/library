@@ -166,7 +166,7 @@ export function PdfReflowView({ book, start, goRef, seekRef, searchRef, thumbRef
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
       // The same range loader as page view (#69): only the pages read are fetched, and kept.
       const loaded = await pdfjs.getDocument(await (await import("../lib/pdfLoad")).pdfSource(book.id, book.fileEtag)).promise;
-      if (cancelled) return void loaded.destroy();
+      if (cancelled) return void loaded.loadingTask.destroy();
       doc = loaded;
       const pages = loaded.numPages;
       const top = Math.min(...book.toc.map((t) => t.level));
@@ -262,7 +262,7 @@ export function PdfReflowView({ book, start, goRef, seekRef, searchRef, thumbRef
       searchRef.current = null;
       thumbRef.current = null;
       rb?.destroy();
-      void doc?.destroy();
+      void doc?.loadingTask.destroy();
     };
     // Open once per book; later jumps go through goRef.
     // eslint-disable-next-line react-hooks/exhaustive-deps
