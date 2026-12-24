@@ -69,6 +69,7 @@ export function timedStorage(inner: Storage): Storage {
   };
   if (inner.putFile) timed.putFile = (key, file, type) => inner.putFile!(key, file, type);
   if (inner.watch) timed.watch = (onChange) => inner.watch!(onChange);
+  if (inner.removeEmptyFolder) timed.removeEmptyFolder = (prefix) => inner.removeEmptyFolder!(prefix);
   return timed;
 }
 

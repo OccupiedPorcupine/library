@@ -131,6 +131,22 @@ test("local storage: refuses keys that leave its folder, and ignores leftovers",
   assert.deepEqual((await listed(s)).filter((o) => o.key.endsWith(".hidden")), []);
 });
 
+test("local storage: removeEmptyFolder removes only an empty folder, and never the root", async () => {
+  const s = new LocalStorage(root);
+  await s.put("books/empty-me/a.epub", Buffer.from("a"));
+  await s.delete("books/empty-me/a.epub");
+  await s.removeEmptyFolder("books/empty-me");
+  assert.ok(!fs.existsSync(path.join(root, "books/empty-me")), "the empty folder is gone");
+  assert.ok(fs.existsSync(path.join(root, "books")), "its parent stays");
+  await s.put("books/keep-me/b.epub", Buffer.from("b"));
+  await s.removeEmptyFolder("books/keep-me");
+  assert.equal(fs.readFileSync(path.join(root, "books/keep-me/b.epub"), "utf8"), "b", "a folder with a file in it stays");
+  await s.removeEmptyFolder("books/never-existed");
+  await s.removeEmptyFolder("");
+  assert.ok(fs.existsSync(root), "the root stays");
+  await assert.rejects(() => s.removeEmptyFolder("../outside"), /escapes/);
+});
+
 // S3-compatible server (SeaweedFS in CI).
 const endpoint = process.env.S3_TEST_ENDPOINT;
 const s3cfg = {

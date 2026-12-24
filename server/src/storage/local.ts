@@ -64,6 +64,15 @@ export class LocalStorage implements Storage {
     await fsp.rm(this.resolve(key), { force: true });
   }
 
+  async removeEmptyFolder(prefix: string): Promise<void> {
+    const full = this.resolve(prefix);
+    if (full === this.root) return;
+    // rmdir only removes an empty folder: anything still inside keeps it, and so does a folder that's gone.
+    await fsp.rmdir(full).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== "ENOENT" && e.code !== "ENOTEMPTY" && e.code !== "EEXIST") throw e;
+    });
+  }
+
   async *list(prefix = ""): AsyncIterable<{ key: string; size: number; mtimeMs: number }> {
     const start = this.resolve(prefix || ".");
     let entries: fs.Dirent[];
